@@ -1,9 +1,7 @@
 # 使用说明
 
 > 面向第一次接触这个工作台的人。不需要读代码，照着做就能跑起来。
-> 面向开发者的实现细节在 [`README.md`](../README.md)，接手开发先读 [`HANDOVER-TO-DOUBAO.md`](../HANDOVER-TO-DOUBAO.md)。
-
-![工作台总览](screenshots/panel-overview.png)
+> 面向开发者的实现细节在 [`README.md`](./README.md)。
 
 ---
 
@@ -41,10 +39,11 @@ node agent-collab.single.mjs panel
 
 ### 路线 B：完整接入（三个 AI 都装好的机器）
 
-1. 三个客户端都带调试端口启动（见第 4 节）
-2. `node src/cli.mjs drivers` 确认三个成员都「连得上」
-3. `node src/cli.mjs panel`，浏览器打开面板
-4. 顶栏三个成员都是绿点 → 可以派单
+1. 按需复制 `config/collab.example.json` 为 `config/collab.json`（不复制也会自动回退使用示例配置）
+2. 三个客户端都带调试端口启动（见第 4 节）
+3. `node src/cli.mjs drivers` 确认三个成员都「连得上」
+4. `node src/cli.mjs panel`，浏览器打开面板
+5. 顶栏成员胶囊都是绿点（带 `未核` 标记的成员需人工确认积分余额）→ 可以派单
 
 ---
 
@@ -102,41 +101,28 @@ node src/cli.mjs demo               # 跑一次完整链路 + 打开到该会话
 
 ## 5. 界面怎么用
 
-界面分四块：
+界面按双态自适应组织：
 
-### 顶栏（固定 48px）
+### 顶栏（自适应单行）
 
 | 元素 | 作用 |
 |---|---|
 | `已连接 / SSE 实时` | 实时事件流是否通。断了会自动降级成轮询，不影响功能 |
-| `doubao` `workbuddy-ui` `qwenwork-ui` | 三个成员的绑定状态，绿点=可用 |
-| `会议厅` | 多模型圆桌讨论 |
-| `编队` | 按成员分泳道看历史派单 |
-| `新建协作` | 派单入口 |
-| `方案 / 团队` | 预设的任务模板 |
-| `配色` | 换主题 |
-| `刷新` | 手动重拉数据 |
+| 成员胶囊（如 `豆包` `WorkBuddy` `千问办公`） | 点击胶囊查看只读工牌（能力、协议、诊断与熔断）；点右侧 `绑` 绑定专属对话 |
+| 导航组：`会议厅` / `编队` / `配队中心` / `工作流` | 切换到多模型圆桌、泳道时间线、编队配置与工作流页面 |
+| `新建协作` | 主派单入口 |
+| 工具组：`方案 / 团队` / `底座 / 插件` / `配色` / `刷新` | 预设管理、PluginRegistry 四槽位与工牌诊断视图、主题切换与实时探活 |
 
-### 左栏：会话列表
+### 未选会话：总览墙
 
-每个会话一行：标题、通过数（如「通过 2/2」）、时间、会话号。
+- 顶部提供 `全部` / `需关注` / `运行中` / `已通过` 状态筛选胶囊与实时搜索框。
+- 需关注会话以大卡前置展示；已通过会话收紧为紧凑单行卡；底部显示简洁时间与模式/轮次标签（如 `圆桌讨论 · 第 3 轮`），悬停可看完整原文与原始 ID。
 
-会话号就是 `sessions/` 下的目录名。**中文标题的会话也会正常显示**（2026-12-09 修过一个只认 ASCII 的 bug，会让中文会话整条消失）。
+### 选中会话：侧栏 + 看板 + 详情（有待审批时自动展开三栏）
 
-### 中栏：任务看板
-
-选了会话后显示四列：**待派 / 执行中 / 待批准 / 已结束**。
-
-点任意任务卡打开抽屉，能看：
-- 验收明细（每条校验过没过）
-- 成员回复原文（只展示，不参与验收）
-- 改动 diff（git 仓库才有基线）
-- 这条任务的动态时间线
-
-### 右栏：成员状态 + 待审批
-
-- 成员状态：探活结果、熔断开关
-- 待审批：不可逆动作挂起在这里，批准后才执行
+- **左栏**：会话列表与筛选，支持 `← 总览` 与收起侧栏。
+- **中栏**：任务看板四列（**待派 / 执行中 / 待批准 / 已结束**，支持折叠给详情让位）。点任务卡打开抽屉查看验收明细、成员回复原文、改动 diff 与动态时间线。
+- **待审批区**：无待审批时压成底部精简条；有待审批时自动展开完整审批卡片（宽屏升为真三栏），批准并续跑前校验任务指纹。
 
 ---
 
@@ -245,11 +231,7 @@ node src/cli.mjs panel
 
 它们改了界面，`aria-label` 或文案变了，选择器要重新校准。
 
-```bash
-node scripts/probe-ui.mjs --port 9225     # 探测当前界面真实 DOM
-```
-
-对着输出改 `src/drivers/qwenwork-selectors.json`。重点看四个：`composer`、`sendButton.ariaLabel`、`newTaskButton.ariaLabel`、`stopButton.ariaLabel`，以及 `markers.working` / `markers.done`。
+在浏览器 DevTools 或任意 CDP 调试工具里检查当前界面真实 DOM，对着改 `src/drivers/qwenwork-selectors.json`（或 `workbuddy-selectors.json`）。重点看四个：`composer`、`sendButton.ariaLabel`、`newTaskButton.ariaLabel`、`stopButton.ariaLabel`，以及 `markers.working` / `markers.done`。
 
 > 实测记录：千问 2.4.4 → 2.5.0 时，停止按钮从「停止」改成了「停止生成」，working 标记里「正在执行命令」「正在生成」消失、新增「正在准备」「正在理解需求」。这类改动不会报错，只会让任务静默卡住。
 
@@ -338,7 +320,7 @@ node scripts/probe-ui.mjs --port 9225     # 探测当前界面真实 DOM
 "enabled": false
 ```
 
-面板右栏也有「熔断」按钮，不改文件就能停，重启后恢复。
+点击顶栏成员胶囊打开工牌弹层，或打开顶栏「底座 / 插件」视图，都能直接点「手动熔断」，不改文件就能停，冷却期满或手动解除后恢复。
 
 **② 加一个已经支持的客户端**
 
@@ -453,7 +435,7 @@ node src/cli.mjs approvals <会话目录>       # 列出待批准
 node src/cli.mjs approve <会话目录> <id>    # 批准并执行
 node src/cli.mjs resume  <会话目录>         # 只执行已批准未执行的
 
-npm test                                  # 全量验收（37 个测试文件）
+npm test                                  # 全量验收（59 套测试套件）
 npm run build:single                      # 重新打单文件产物
 npm run smoke:single                      # 单文件冒烟
 ```
@@ -464,17 +446,25 @@ npm run smoke:single                      # 单文件冒烟
 
 ```
 agent-collab/
-├─ config/collab.json        成员与路由配置（改这里，不改代码）
+├─ config/
+│  ├─ collab.example.json    成员与路由示例配置（无 collab.json 时自动回退）
+│  └─ agents/*.card.json     本地只读 AgentCard 工牌声明
 ├─ src/                      源码
+│  ├─ core/                  EventBus、PluginRegistry、只读 AgentCard
 │  ├─ drivers/               接入各家 AI 的驱动 + 选择器 JSON
-│  ├─ panel/                 面板后端与前端
-│  └─ controller/            编排、路由、批准
-├─ scripts/                  探测、校准、打包工具
-├─ tests/                    37 个测试文件
-├─ docs/                     设计与验收记录（含 screenshots/）
-├─ sessions/                 每次协作一个目录（产物 + 账本）
+│  ├─ panel/                 面板后端与前端页面
+│  ├─ controller/            编排、路由、批准、调度、熔断
+│  ├─ formation/             动态编队、自主求助与工作流
+│  ├─ room/                  多 Agent 会议厅与规则集
+│  ├─ mcp/                   MCP Stdio Server
+│  ├─ notify/                通知通道
+│  └─ store/                 原子 JSON 存储
+├─ scripts/                  打包、冒烟、令牌与运行脚本
+├─ tests/                    59 套自动化测试
+├─ ops/sentinel/             可选账本哨兵脚本
+├─ sessions/                 每次协作一个目录（产物 + 账本，已忽略）
 ├─ 启动工作台.vbs/.ps1        本机一键启动
 ├─ qw-restart-with-cdp.cmd   千问带端口重启
 ├─ wb-restart-with-cdp.cmd   WorkBuddy 带端口重启
-└─ agent-collab.single.mjs   单文件分发产物
+└─ agent-collab.single.mjs   单文件分发产物（约 1.69 MB）
 ```

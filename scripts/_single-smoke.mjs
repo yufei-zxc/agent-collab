@@ -68,22 +68,38 @@ console.log('\n[4] core 缺失时 discuss 退化（分发到无 dsh-debate 机�
   ok(/内置 mock 退化/.test(r.stdout), '终稿标注退化来源');
 }
 
-console.log('\n[5] bundle 面板（内嵌 index.html 回退）');
+console.log('\n[5] bundle 面板（内嵌 HTML 与工牌回退）');
 {
-  const child = spawn(process.execPath, [BUNDLE, 'panel', '--port', '7799'], { cwd: join(tmp, 'isolated'), stdio: 'ignore' });
+  // 单文件打包后 ROOT=resolve(HERE,'..') 会指向产物父目录；多套一层空目录避免误命中 [3] 步的 tmp/config/collab.json
+  const isolated = join(tmp, 'iso-wrap', 'isolated');
+  mkdirSync(isolated, { recursive: true });
+  copyFileSync(BUNDLE, join(isolated, 'agent-collab.single.mjs'));
+  const child = spawn(process.execPath, [join(isolated, 'agent-collab.single.mjs'), 'panel', '--port', '7799'], { cwd: isolated, stdio: 'ignore' });
   let health = null;
   let html = null;
+  let fleetStatus = 0;
+  let fleetHtml = '';
+  let cardsJson = null;
   for (let i = 0; i < 20; i++) {
     await new Promise((r) => setTimeout(r, 300));
     try {
       health = await (await fetch('http://127.0.0.1:7799/api/health')).json();
       html = await (await fetch('http://127.0.0.1:7799/')).text();
+      const fr = await fetch('http://127.0.0.1:7799/fleet.html');
+      fleetStatus = fr.status;
+      fleetHtml = await fr.text();
+      cardsJson = await (await fetch('http://127.0.0.1:7799/api/agent-cards')).json();
       break;
     } catch { /* 还没起 */ }
   }
   child.kill();
   ok(Boolean(health?.ok ?? health?.sessionsRoot), '面板 /api/health 响应');
   ok(/<html|<!doctype/i.test(html ?? ''), '根路径返回内嵌面板页');
+  ok(fleetStatus === 200 && /<html|<!doctype/i.test(fleetHtml), `/fleet.html 返回内嵌编队页（实际 ${fleetStatus}）`);
+  const requiredCards = ['doubao', 'workbuddy-ui', 'qwenwork-ui'];
+  const cardById = new Map((cardsJson?.cards ?? []).map((x) => [x.card?.agentId, x.card]));
+  const cardsOk = requiredCards.every((id) => Boolean(cardById.get(id)?.description?.trim()));
+  ok(cardsOk, `单文件 /api/agent-cards 含完整内置工牌描述（${requiredCards.map((id) => `${id}:${cardById.get(id)?.description ? 'ok' : 'empty'}`).join(', ')}）`);
 }
 
 console.log('\n[6] bundle 面板 S1 路径：dispatch / SSE / artifact / lock');

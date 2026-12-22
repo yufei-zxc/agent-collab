@@ -12,7 +12,7 @@
  *   node scripts/build-single.mjs
  *   node agent-collab.single.mjs drivers
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,10 +72,18 @@ const assets = {
   'qwenwork-selectors.json': readFileSync(join(ROOT, 'src', 'drivers', 'qwenwork-selectors.json'), 'utf8'),
   'panel/index.html': readFileSync(join(ROOT, 'src', 'panel', 'index.html'), 'utf8'),
   'panel/room.html': readFileSync(join(ROOT, 'src', 'panel', 'room.html'), 'utf8'),
+  'panel/fleet.html': readFileSync(join(ROOT, 'src', 'panel', 'fleet.html'), 'utf8'),
   'panel/formation.html': readFileSync(join(ROOT, 'src', 'panel', 'formation.html'), 'utf8'),
   'panel/formation-center.html': readFileSync(join(ROOT, 'src', 'panel', 'formation-center.html'), 'utf8'),
   'panel/workflow.html': readFileSync(join(ROOT, 'src', 'panel', 'workflow.html'), 'utf8'),
 };
+const cardsDir = join(ROOT, 'config', 'agents');
+if (existsSync(cardsDir)) {
+  for (const ent of readdirSync(cardsDir, { withFileTypes: true })) {
+    if (!ent.isFile() || !/(^agent-card\.json$|\.card\.json$)/i.test(ent.name)) continue;
+    assets[`config/agents/${ent.name}`] = readFileSync(join(cardsDir, ent.name), 'utf8');
+  }
+}
 
 const outfile = join(ROOT, 'agent-collab.single.mjs');
 await esbuild.build({

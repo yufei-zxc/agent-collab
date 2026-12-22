@@ -4382,27 +4382,47 @@ function buildAgentCardFromDriver(driver, extraCard = null) {
 function discoverLocalAgentCards(dir) {
   const cards = /* @__PURE__ */ new Map();
   const skipped = [];
-  if (!dir || !existsSync9(dir)) return { cards, skipped };
-  let entries = [];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return { cards, skipped };
-  }
-  for (const ent of entries) {
-    if (!ent.isFile()) continue;
-    if (!/(^agent-card\.json$|\.card\.json$)/i.test(ent.name)) continue;
-    const file = join8(dir, ent.name);
+  if (dir && existsSync9(dir)) {
+    let entries = [];
     try {
-      const raw = JSON.parse(readFileSync6(file, "utf8"));
-      const res = sanitizeAgentCard(raw);
-      if (!res.ok) {
-        skipped.push({ file, errors: res.errors });
-        continue;
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    for (const ent of entries) {
+      if (!ent.isFile()) continue;
+      if (!/(^agent-card\.json$|\.card\.json$)/i.test(ent.name)) continue;
+      const file = join8(dir, ent.name);
+      try {
+        const raw = JSON.parse(readFileSync6(file, "utf8"));
+        const res = sanitizeAgentCard(raw);
+        if (!res.ok) {
+          skipped.push({ file, errors: res.errors });
+          continue;
+        }
+        cards.set(res.card.agentId, { card: res.card, source: file, strippedFields: res.strippedFields });
+      } catch (error) {
+        skipped.push({ file, errors: [error?.message ?? String(error)] });
       }
-      cards.set(res.card.agentId, { card: res.card, source: file, strippedFields: res.strippedFields });
-    } catch (error) {
-      skipped.push({ file, errors: [error?.message ?? String(error)] });
+    }
+  }
+  const embeddedMap = globalThis.__COLLAB_ASSETS__;
+  if (embeddedMap && typeof embeddedMap === "object") {
+    for (const [key, text3] of Object.entries(embeddedMap)) {
+      if (typeof text3 !== "string" || !/^config\/agents\/(?:agent-card\.json|[^/]+\.card\.json)$/i.test(key)) continue;
+      try {
+        const raw = JSON.parse(text3);
+        const res = sanitizeAgentCard(raw);
+        if (!res.ok) {
+          skipped.push({ file: `embedded:${key}`, errors: res.errors });
+          continue;
+        }
+        if (!cards.has(res.card.agentId)) {
+          cards.set(res.card.agentId, { card: res.card, source: `embedded:${key}`, strippedFields: res.strippedFields });
+        }
+      } catch (error) {
+        skipped.push({ file: `embedded:${key}`, errors: [error?.message ?? String(error)] });
+      }
     }
   }
   return { cards, skipped };
@@ -20585,6 +20605,10 @@ function loadConfig() {
     join27(ROOT, "config", "collab.json"),
     join27(process.cwd(), "config", "collab.json")
   ].filter(Boolean);
+  const exampleCandidates = [
+    join27(ROOT, "config", "collab.example.json"),
+    join27(process.cwd(), "config", "collab.example.json")
+  ];
   let rawText = null;
   let configDir = join27(ROOT, "config");
   let embedded = false;
@@ -20596,8 +20620,18 @@ function loadConfig() {
     }
   }
   if (rawText == null) {
+    for (const p of exampleCandidates) {
+      if (existsSync36(p)) {
+        rawText = readFileSync33(p, "utf8");
+        configDir = dirname23(resolve10(p));
+        console.warn(`[agent-collab] \u672A\u627E\u5230 config/collab.json\uFF0C\u5F53\u524D\u4F7F\u7528\u793A\u4F8B\u914D\u7F6E ${p}\u3002\u5982\u9700\u81EA\u5B9A\u4E49\uFF0C\u8BF7\u590D\u5236\u4E3A config/collab.json \u6216\u8BBE\u7F6E AGENT_COLLAB_CONFIG\u3002`);
+        break;
+      }
+    }
+  }
+  if (rawText == null) {
     rawText = embeddedAsset("config/collab.json");
-    if (rawText == null) throw new Error(`\u627E\u4E0D\u5230\u914D\u7F6E\uFF1A${candidates.join(" / ")}\uFF0C\u4E14\u65E0\u5185\u5D4C\u9ED8\u8BA4`);
+    if (rawText == null) throw new Error(`\u627E\u4E0D\u5230\u914D\u7F6E\uFF1A${candidates.join(" / ")}\uFF0C\u4E14\u65E0\u793A\u4F8B\u914D\u7F6E\u6216\u5185\u5D4C\u9ED8\u8BA4`);
     configDir = ROOT;
     embedded = true;
   }
@@ -29968,6 +30002,258 @@ startTimer();
 </script>
 </body>
 </html>
+`, "panel/fleet.html": `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>\u7F16\u961F \xB7 agent-collab</title>
+<style>
+  :root {
+    --bg: #0f1216;
+    --panel: #161b22;
+    --line: #232b36;
+    --text: #d7dee8;
+    --muted: #8b97a8;
+    --dim: #5d6879;
+    --ok: #3fb950;
+    --bad: #f85149;
+    --warn: #d29922;
+    --run: #388bfd;
+    --skip: #6e7681;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--panel);
+    position: sticky; top: 0; z-index: 5;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  header .stat { color: var(--muted); font-size: 12px; }
+  header a, header button {
+    color: var(--text); background: transparent; border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    text-decoration: none;
+  }
+  header button:hover, header a:hover { border-color: var(--dim); }
+  header button.on { border-color: var(--run); color: #79c0ff; }
+
+  #legend { display: flex; gap: 14px; padding: 8px 18px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+  #chart { padding: 0 18px 12px; }
+  .axis { display: grid; grid-template-columns: 150px 1fr; margin-bottom: 6px; }
+  .axis .ticks { position: relative; height: 18px; color: var(--dim); font-size: 11px; }
+  .axis .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  .lane { display: grid; grid-template-columns: 150px 1fr; align-items: center; min-height: 42px; border-top: 1px solid var(--line); }
+  .lane:first-of-type { border-top: none; }
+  .lane-head { padding-right: 10px; }
+  .lane-head .nm { display: block; font-weight: 600; }
+  .lane-head .meta { display: block; color: var(--dim); font-size: 11px; }
+  .lane-track { position: relative; height: 34px; background: linear-gradient(90deg, rgba(255,255,255,.02), rgba(255,255,255,0)); border-radius: 4px; }
+  .seg {
+    position: absolute; top: 9px; height: 16px; border-radius: 3px; min-width: 3px;
+    cursor: pointer; opacity: .9;
+  }
+  .seg:hover { opacity: 1; outline: 1px solid #fff3; }
+  .seg.done { background: var(--ok); }
+  .seg.failed, .seg.unrouted, .seg.rejected { background: var(--bad); }
+  .seg.blocked, .seg.pending { background: var(--warn); }
+  .seg.running { background: var(--run); }
+  .seg.skipped { background: var(--skip); }
+
+  #empty { padding: 40px 18px; color: var(--dim); }
+
+  #detail {
+    margin: 10px 18px 22px; padding: 12px 14px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; display: none;
+  }
+  #detail.on { display: block; }
+  #detail .row { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+  #detail .row b { color: var(--text); font-weight: 600; }
+  #detail .title { font-size: 13px; margin-bottom: 8px; }
+  #detail .verdict { color: var(--muted); font-size: 12px; margin-top: 8px; word-break: break-all; }
+
+  #err { margin: 12px 18px; color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>\u7F16\u961F</h1>
+  <span class="stat" id="range">\u8BFB\u53D6\u4E2D\u2026</span>
+  <span class="spacer"></span>
+  <span class="stat" id="count"></span>
+  <button id="w-all" class="on" type="button">\u5168\u90E8</button>
+  <button id="w-2h" type="button">\u8FD1 2 \u5C0F\u65F6</button>
+  <button id="w-30m" type="button">\u8FD1 30 \u5206\u949F</button>
+  <button id="reload" type="button">\u5237\u65B0</button>
+  <a href="/">\u5DE5\u4F5C\u53F0</a>
+  <a href="/room.html">\u4F1A\u8BAE\u5385</a>
+</header>
+
+<div id="legend">
+  <span><i style="background:var(--ok)"></i>\u5B8C\u6210</span>
+  <span><i style="background:var(--bad)"></i>\u5931\u8D25 / \u6253\u56DE</span>
+  <span><i style="background:var(--warn)"></i>\u5361\u4F4F / \u5F85\u6279</span>
+  <span><i style="background:var(--run)"></i>\u5728\u8DD1</span>
+  <span><i style="background:var(--skip)"></i>\u8DF3\u8FC7</span>
+  <span>\u6A2A\u5411\u4E00\u6839\u65F6\u95F4\u8F74\uFF0C\u4E00\u5217\u4E00\u4E2A\u6210\u5458\uFF1B\u70B9\u65B9\u5757\u770B\u8BE6\u60C5</span>
+</div>
+
+<div id="chart"></div>
+<div id="empty" hidden>\u8FD8\u6CA1\u6709\u8D26\u672C\u8BB0\u5F55\u3002\u6D3E\u4E00\u5355\u4E4B\u540E\u8FD9\u91CC\u5C31\u4F1A\u957F\u51FA\u6CF3\u9053\u3002</div>
+<div id="err" hidden></div>
+
+<div id="detail">
+  <div class="title" id="d-title"></div>
+  <div class="row" id="d-row"></div>
+  <div class="verdict" id="d-verdict"></div>
+</div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let DATA = null;
+let WINDOW = 'all';
+
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+const hhmmss = (ms) => {
+  const d = new Date(ms);
+  return \`\${pad(d.getHours())}:\${pad(d.getMinutes())}:\${pad(d.getSeconds())}\`;
+};
+const dur = (ms) => {
+  if (ms == null || !Number.isFinite(ms)) return '\u2014';
+  if (ms < 1000) return \`\${Math.round(ms)}ms\`;
+  if (ms < 60000) return \`\${(ms / 1000).toFixed(1)}s\`;
+  return \`\${(ms / 60000).toFixed(1)}min\`;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function load() {
+  $('err').hidden = true;
+  try {
+    const res = await fetch('/api/fleet?limit=120', { cache: 'no-store' });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '\u8BFB\u53D6\u5931\u8D25');
+    DATA = data;
+    render();
+  } catch (error) {
+    $('err').hidden = false;
+    $('err').textContent = \`\u8BFB\u4E0D\u5230\u8D26\u672C\uFF1A\${error.message}\`;
+  }
+}
+
+function windowRange() {
+  if (!DATA || DATA.from == null) return null;
+  const to = DATA.to;
+  if (WINDOW === '2h') return [Math.max(DATA.from, to - 2 * 3600 * 1000), to];
+  if (WINDOW === '30m') return [Math.max(DATA.from, to - 30 * 60 * 1000), to];
+  return [DATA.from, Math.max(DATA.to, DATA.from + 60000)];
+}
+
+function render() {
+  const chart = $('chart');
+  chart.innerHTML = '';
+  const r = windowRange();
+  if (!r || !DATA.lanes.length) {
+    $('empty').hidden = false;
+    $('range').textContent = '\u2014';
+    return;
+  }
+  $('empty').hidden = true;
+  const [t0, t1] = r;
+  const span = Math.max(t1 - t0, 1);
+  $('range').textContent = \`\${hhmmss(t0)} \u2192 \${hhmmss(t1)}\uFF08\u8DE8\u5EA6 \${dur(span)}\uFF09\`;
+  const c = DATA.counted || {};
+  $('count').textContent = \`\${c.sessions ?? 0} \u4E2A\u4F1A\u8BDD / \${c.tasks ?? 0} \u5355\`;
+
+  // \u9876\u90E8\u65F6\u95F4\u523B\u5EA6
+  const axis = document.createElement('div');
+  axis.className = 'axis';
+  const ticks = document.createElement('div');
+  ticks.className = 'ticks';
+  for (let i = 0; i <= 6; i += 1) {
+    const s = document.createElement('span');
+    s.style.left = \`\${(i / 6) * 100}%\`;
+    s.textContent = hhmmss(t0 + (span * i) / 6);
+    ticks.appendChild(s);
+  }
+  axis.appendChild(document.createElement('div'));
+  axis.appendChild(ticks);
+  chart.appendChild(axis);
+
+  for (const lane of DATA.lanes) {
+    const inWindow = lane.tasks.filter((t) => (t.end ?? t.start) >= t0 && t.start <= t1);
+    const row = document.createElement('div');
+    row.className = 'lane';
+    const head = document.createElement('div');
+    head.className = 'lane-head';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = lane.name;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = \`\${lane.tasks.length} \u5355 \xB7 \u5B8C\u6210 \${lane.done} \xB7 \u5931\u8D25 \${lane.failed} \xB7 \u5747 \${dur(lane.avgMs)}\`;
+    head.appendChild(nm);
+    head.appendChild(meta);
+    const track = document.createElement('div');
+    track.className = 'lane-track';
+    for (const t of inWindow) {
+      const start = Math.max(t.start, t0);
+      const end = Math.max(t.end ?? Date.now(), start);
+      const left = ((start - t0) / span) * 100;
+      const width = Math.max(((end - start) / span) * 100, 0.12);
+      const seg = document.createElement('div');
+      seg.className = \`seg \${t.status}\`;
+      seg.style.left = \`\${left}%\`;
+      seg.style.width = \`\${width}%\`;
+      seg.title = \`\${lane.name}\uFF5C\${t.status}\uFF5C\${hhmmss(t.start)}\uFF08\${dur(t.ms)}\uFF09\\n\${t.sessionLabel}\`;
+      seg.addEventListener('click', () => showDetail(t));
+      track.appendChild(seg);
+    }
+    row.appendChild(head);
+    row.appendChild(track);
+    chart.appendChild(row);
+  }
+}
+
+function showDetail(t) {
+  $('detail').classList.add('on');
+  $('d-title').textContent = t.sessionLabel || t.sessionId;
+  const statusText = {
+    done: '\u5B8C\u6210', rejected: '\u9A8C\u6536\u4E0D\u901A\u8FC7', failed: '\u5931\u8D25', blocked: '\u5361\u4F4F',
+    pending: '\u5F85\u6279', unrouted: '\u6CA1\u6D3E\u51FA\u53BB', skipped: '\u8DF3\u8FC7', running: '\u5728\u8DD1',
+  }[t.status] ?? t.status;
+  $('d-row').innerHTML = [
+    \`\u72B6\u6001 <b>\${esc(statusText)}</b>\`,
+    \`\u6210\u5458 <b>\${esc(t.driverId ?? '\u672A\u6307\u6D3E')}</b>\`,
+    \`\u8017\u65F6 <b>\${esc(dur(t.ms))}</b>\`,
+    \`\u5F00\u59CB <b>\${esc(hhmmss(t.start))}</b>\`,
+    \`\u4EFB\u52A1 <b>\${esc(t.taskId)}</b>\`,
+    \`\u4F1A\u8BDD <b>\${esc(t.sessionId)}</b>\`,
+  ].join('\u3000');
+  $('d-verdict').textContent = t.verdict ? \`\u7ED3\u8BBA\uFF1A\${t.verdict}\` : '';
+}
+
+for (const [id, w] of [['w-all', 'all'], ['w-2h', '2h'], ['w-30m', '30m']]) {
+  $(id).addEventListener('click', () => {
+    WINDOW = w;
+    for (const x of ['w-all', 'w-2h', 'w-30m']) $(x).classList.toggle('on', x === id);
+    render();
+  });
+}
+$('reload').addEventListener('click', load);
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>
 `, "panel/formation.html": `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -31920,5 +32206,5 @@ $('genRep').addEventListener('click', async () => {
 loadWf();
 </script>
 </body>
-</html>` };
+</html>`, "config/agents/doubao.card.json": '{\n  "schemaVersion": "1.0",\n  "agentId": "doubao",\n  "name": "\u8C46\u5305",\n  "description": "\u672C\u5730\u684C\u9762\u7AEF\u4EFB\u52A1\u6267\u884C\u4E0E\u4EE3\u7801\u534F\u4F5C\u4E3B\u529B\u6210\u5458\uFF08CDP 9222 \u5DE5\u4F5C\u6A21\u5F0F\uFF09",\n  "version": "1.0.0",\n  "kind": "doubao",\n  "transport": {\n    "type": "cdp",\n    "endpoint": "http://127.0.0.1:9222"\n  },\n  "ioModes": {\n    "input": ["text/plain", "text/markdown"],\n    "output": ["text/markdown", "application/json", "file-artifact"]\n  },\n  "tags": ["desktop", "cdp-9222", "executor"]\n}\n', "config/agents/qwenwork-ui.card.json": '{\n  "schemaVersion": "1.0",\n  "agentId": "qwenwork-ui",\n  "name": "\u5343\u95EE\u529E\u516C",\n  "description": "\u672C\u5730\u684C\u9762\u7AEF\u5343\u95EE\u529E\u516C\u534F\u4F5C\u4E0E\u6587\u6863\u751F\u6210\u6210\u5458\uFF08CDP 9225\uFF09",\n  "version": "1.0.0",\n  "kind": "qwenwork",\n  "transport": {\n    "type": "cdp",\n    "endpoint": "http://127.0.0.1:9225"\n  },\n  "ioModes": {\n    "input": ["text/plain", "text/markdown"],\n    "output": ["text/markdown", "application/json", "file-artifact"]\n  },\n  "tags": ["desktop", "cdp-9225", "writer"]\n}\n', "config/agents/workbuddy-ui.card.json": '{\n  "schemaVersion": "1.0",\n  "agentId": "workbuddy-ui",\n  "name": "WorkBuddy",\n  "description": "\u672C\u5730\u684C\u9762\u7AEF\u4EE3\u7801\u5BA1\u67E5\u4E0E\u6587\u6863\u6574\u7406\u6210\u5458\uFF08CDP 9223\uFF0C\u79EF\u5206\u4F59\u989D\u9700\u4EBA\u5DE5\u6838\u5BF9\uFF09",\n  "version": "1.0.0",\n  "kind": "workbuddy",\n  "transport": {\n    "type": "cdp",\n    "endpoint": "http://127.0.0.1:9223"\n  },\n  "ioModes": {\n    "input": ["text/plain", "text/markdown"],\n    "output": ["text/markdown", "application/json", "file-artifact"]\n  },\n  "tags": ["desktop", "cdp-9223", "reviewer"]\n}\n' };
 await init_cli().then(() => cli_exports);

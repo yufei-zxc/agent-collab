@@ -35,12 +35,16 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 
 function loadConfig() {
-  // 配置来源优先级：环境变量 AGENT_COLLAB_CONFIG > 项目内 config > cwd config > 内嵌默认（单文件分发）
+  // 配置来源优先级：环境变量 AGENT_COLLAB_CONFIG > 项目/cwd config/collab.json > 项目/cwd config/collab.example.json > 内嵌默认（单文件分发）
   const candidates = [
     process.env.AGENT_COLLAB_CONFIG,
     join(ROOT, 'config', 'collab.json'),
     join(process.cwd(), 'config', 'collab.json'),
   ].filter(Boolean);
+  const exampleCandidates = [
+    join(ROOT, 'config', 'collab.example.json'),
+    join(process.cwd(), 'config', 'collab.example.json'),
+  ];
   let rawText = null;
   let configDir = join(ROOT, 'config');
   let embedded = false;
@@ -48,8 +52,18 @@ function loadConfig() {
     if (existsSync(p)) { rawText = readFileSync(p, 'utf8'); configDir = dirname(resolve(p)); break; }
   }
   if (rawText == null) {
+    for (const p of exampleCandidates) {
+      if (existsSync(p)) {
+        rawText = readFileSync(p, 'utf8');
+        configDir = dirname(resolve(p));
+        console.warn(`[agent-collab] 未找到 config/collab.json，当前使用示例配置 ${p}。如需自定义，请复制为 config/collab.json 或设置 AGENT_COLLAB_CONFIG。`);
+        break;
+      }
+    }
+  }
+  if (rawText == null) {
     rawText = embeddedAsset('config/collab.json');
-    if (rawText == null) throw new Error(`找不到配置：${candidates.join(' / ')}，且无内嵌默认`);
+    if (rawText == null) throw new Error(`找不到配置：${candidates.join(' / ')}，且无示例配置或内嵌默认`);
     configDir = ROOT;
     embedded = true;
   }

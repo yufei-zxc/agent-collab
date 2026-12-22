@@ -231,23 +231,44 @@ export async function fetchRemoteAgentCard(url, {
 export function discoverLocalAgentCards(dir) {
   const cards = new Map();
   const skipped = [];
-  if (!dir || !existsSync(dir)) return { cards, skipped };
-  let entries = [];
-  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return { cards, skipped }; }
-  for (const ent of entries) {
-    if (!ent.isFile()) continue;
-    if (!/(^agent-card\.json$|\.card\.json$)/i.test(ent.name)) continue;
-    const file = join(dir, ent.name);
-    try {
-      const raw = JSON.parse(readFileSync(file, 'utf8'));
-      const res = sanitizeAgentCard(raw);
-      if (!res.ok) {
-        skipped.push({ file, errors: res.errors });
-        continue;
+  if (dir && existsSync(dir)) {
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { entries = []; }
+    for (const ent of entries) {
+      if (!ent.isFile()) continue;
+      if (!/(^agent-card\.json$|\.card\.json$)/i.test(ent.name)) continue;
+      const file = join(dir, ent.name);
+      try {
+        const raw = JSON.parse(readFileSync(file, 'utf8'));
+        const res = sanitizeAgentCard(raw);
+        if (!res.ok) {
+          skipped.push({ file, errors: res.errors });
+          continue;
+        }
+        cards.set(res.card.agentId, { card: res.card, source: file, strippedFields: res.strippedFields });
+      } catch (error) {
+        skipped.push({ file, errors: [error?.message ?? String(error)] });
       }
-      cards.set(res.card.agentId, { card: res.card, source: file, strippedFields: res.strippedFields });
-    } catch (error) {
-      skipped.push({ file, errors: [error?.message ?? String(error)] });
+    }
+  }
+  // 单文件分发回退：磁盘优先，缺失时从内嵌 __COLLAB_ASSETS__ 补齐只读工牌
+  const embeddedMap = globalThis.__COLLAB_ASSETS__;
+  if (embeddedMap && typeof embeddedMap === 'object') {
+    for (const [key, text] of Object.entries(embeddedMap)) {
+      if (typeof text !== 'string' || !/^config\/agents\/(?:agent-card\.json|[^/]+\.card\.json)$/i.test(key)) continue;
+      try {
+        const raw = JSON.parse(text);
+        const res = sanitizeAgentCard(raw);
+        if (!res.ok) {
+          skipped.push({ file: `embedded:${key}`, errors: res.errors });
+          continue;
+        }
+        if (!cards.has(res.card.agentId)) {
+          cards.set(res.card.agentId, { card: res.card, source: `embedded:${key}`, strippedFields: res.strippedFields });
+        }
+      } catch (error) {
+        skipped.push({ file: `embedded:${key}`, errors: [error?.message ?? String(error)] });
+      }
     }
   }
   return { cards, skipped };
