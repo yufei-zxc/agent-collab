@@ -47,7 +47,7 @@ const T = (caps, extra = {}) => ({
   taskId: 't', title: '任务', brief: '指令',
   requiredCapabilities: caps,
   permissionNeeded: 'write',
-  outputPath: 'C:/tmp/out.md',
+  outputPath: join(tmpdir(), 'out.md'),
   acceptance: { minBytes: 1 },
   ...extra,
 });

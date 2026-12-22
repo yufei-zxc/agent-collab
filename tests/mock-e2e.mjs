@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { MockDriver } from '../src/drivers/MockDriver.mjs';
 import { MemberBase, assertDriver } from '../src/drivers/MemberDriver.mjs';
 import { CollabController } from '../src/controller/CollabController.mjs';
@@ -80,7 +80,7 @@ await check('缺 outputPath 被拒绝', () => {
 await check('路径越界被拒绝', () => {
   assert.throws(
     () => normalizeTask(
-      { title: 't', brief: 'b', outputPath: 'C:/Windows/evil.md' },
+      { title: 't', brief: 'b', outputPath: resolve(ROOT, '..', 'evil.md') },
       { workspaceRoot: ROOT },
     ),
     /越界/,
