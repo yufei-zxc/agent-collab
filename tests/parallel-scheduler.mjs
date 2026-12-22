@@ -74,12 +74,12 @@ console.log('\n[2] CLI 并行 vs 串行');
 {
   const tasks = [task('a'), task('b')];
   const poolMap = { a: { driverId: 'A', pool: 'cli' }, b: { driverId: 'B', pool: 'cli' } };
-  const par = await runBatch({ tasks, limits: { parallel: true, cliMax: 2, guiMax: 1 }, poolMap });
+  const par = await runBatch({ tasks, limits: { parallel: true, cliMax: 2, guiMax: 1 }, poolMap, latencyMs: 350 });
   ok('两条 CLI 任务真的同时跑', par.maxConcurrent === 2, `实际 ${par.maxConcurrent}`);
-  ok('并行总耗时明显短于两倍', par.elapsed < 560, `实际 ${par.elapsed}ms`);
-  const seq = await runBatch({ tasks, limits: { parallel: false, cliMax: 2, guiMax: 1 }, poolMap });
+  const seq = await runBatch({ tasks, limits: { parallel: false, cliMax: 2, guiMax: 1 }, poolMap, latencyMs: 350 });
+  ok('并行总耗时明显短于串行两段', par.elapsed < seq.elapsed * 0.82 && par.elapsed < 680, `par=${par.elapsed}ms seq=${seq.elapsed}ms`);
   ok('parallel=false 时退化为串行', seq.maxConcurrent === 1, `实际 ${seq.maxConcurrent}`);
-  ok('串行耗时至少两段', seq.elapsed >= 580, `实际 ${seq.elapsed}ms`);
+  ok('串行耗时至少两段', seq.elapsed >= 660, `实际 ${seq.elapsed}ms`);
 }
 
 console.log('\n[3] GUI 池上限 1');
@@ -129,8 +129,8 @@ class SlowDriver extends MemberBase {
 console.log('\n[5] 真实控制器：两单并发、无人被「并发已满」误伤');
 {
   const root = join(TMP, 'sessions');
-  const a = new SlowDriver('A', 300);
-  const b = new SlowDriver('B', 300);
+  const a = new SlowDriver('A', 400);
+  const b = new SlowDriver('B', 400);
   const notifier = new Notifier({
     channels: [{ type: 'json', path: join(root, 'outbox.jsonl') }],
     outboxPath: join(root, 'outbox.jsonl'),
@@ -153,7 +153,7 @@ console.log('\n[5] 真实控制器：两单并发、无人被「并发已满」�
   const elapsed = Date.now() - t0;
   ok('两条都通过', out.results.every((r) => r.accepted), JSON.stringify(out.results.map((r) => r.status)));
   ok('两条任务落在不同成员上', new Set(out.results.map((r) => r.driverId)).size === 2, JSON.stringify(out.results.map((r) => r.driverId)));
-  ok('总耗时接近单段而不是两段', elapsed < 620, `实际 ${elapsed}ms`);
+  ok('总耗时接近单段而不是两段', elapsed < 760, `实际 ${elapsed}ms`);
   ok('结果顺序与任务顺序一致', out.results.map((r) => r.task.taskId).join(',') === 't1,t2');
   ok('没有「无成员可接单」', !out.results.some((r) => String(r.reason).includes('无成员可接单')));
 }

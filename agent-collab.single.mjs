@@ -3586,6 +3586,7 @@ var init_debateBridge = __esm({
 // src/notify/channels.mjs
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync as mkdirSync4 } from "node:fs";
+import { homedir as homedir3, tmpdir } from "node:os";
 import { dirname as dirname6, join as join5 } from "node:path";
 async function sendConsole(envelope) {
   console.log(`
@@ -3615,14 +3616,25 @@ function sendWecomCli(envelope, channel, ctx) {
   const payload = JSON.stringify({ chat_id: chatId, msg_type: "markdown", markdown: { content } });
   const configDir = channel.configDir || process.env.WECOM_CLI_CONFIG_DIR || "";
   const timeoutMs = Math.max(1e3, Number(channel.timeoutMs) || DEFAULT_TIMEOUT_MS2);
-  const winRoot = process.env.SYSTEMROOT || process.env.SystemRoot || "C:\\Windows";
-  const childEnv = {
-    PATH: [join5(winRoot, "System32"), winRoot, join5(winRoot, "System32", "Wbem")].join(";"),
-    SYSTEMROOT: winRoot,
-    USERPROFILE: process.env.USERPROFILE || "C:\\Users\\Default",
-    TEMP: process.env.TEMP || process.env.TMP || "C:\\Windows\\Temp",
-    TMP: process.env.TMP || process.env.TEMP || "C:\\Windows\\Temp"
-  };
+  let childEnv;
+  if (process.platform === "win32") {
+    const winRoot = process.env.SYSTEMROOT || process.env.SystemRoot || "C:\\Windows";
+    childEnv = {
+      PATH: [join5(winRoot, "System32"), winRoot, join5(winRoot, "System32", "Wbem")].join(";"),
+      SYSTEMROOT: winRoot,
+      USERPROFILE: process.env.USERPROFILE || "C:\\Users\\Default",
+      TEMP: process.env.TEMP || process.env.TMP || "C:\\Windows\\Temp",
+      TMP: process.env.TMP || process.env.TEMP || "C:\\Windows\\Temp"
+    };
+  } else {
+    const tmp = process.env.TMPDIR || process.env.TMP || tmpdir();
+    childEnv = {
+      PATH: "/usr/local/bin:/usr/bin:/bin",
+      HOME: process.env.HOME || homedir3(),
+      TMPDIR: tmp,
+      TMP: tmp
+    };
+  }
   if (configDir) childEnv.WECOM_CLI_CONFIG_DIR = configDir;
   return new Promise((resolve11) => {
     execFile(cliPath, ["message", "aibot", "send", "--json", payload], {
@@ -8730,22 +8742,29 @@ import { resolve as resolve5, sep as sep2, basename as basename3, dirname as dir
 import { existsSync as existsSync16, realpathSync as realpathSync2, readFileSync as readFileSync13, statSync as statSync5 } from "node:fs";
 import { createHash as createHash4 } from "node:crypto";
 function trustedRoots() {
-  const roots = [dirname13(process.execPath)];
+  const nodeDir = dirname13(process.execPath);
+  const roots = [nodeDir];
+  try {
+    const realNodeDir = dirname13(realpathSync2(process.execPath));
+    if (realNodeDir !== nodeDir) roots.push(realNodeDir);
+  } catch {
+  }
   if (IS_WIN) {
     if (process.env.ProgramFiles) roots.push(process.env.ProgramFiles);
     if (process.env["ProgramFiles(x86)"]) roots.push(process.env["ProgramFiles(x86)"]);
     if (process.env.SystemRoot) roots.push(join13(process.env.SystemRoot, "System32"));
     if (process.env.LOCALAPPDATA) roots.push(join13(process.env.LOCALAPPDATA, "Programs"));
   } else {
-    roots.push("/usr/bin", "/usr/local/bin", "/bin", "/opt/homebrew/bin", "/opt/local/bin");
+    for (const d of [...roots]) roots.push(resolve5(d, "..", "lib", "node_modules"));
+    roots.push("/usr/bin", "/usr/local/bin", "/bin", "/opt/homebrew/bin", "/opt/local/bin", "/usr/share/nodejs");
   }
-  return roots.map((r) => {
+  return [...new Set(roots.map((r) => {
     try {
       return realpathSync2(r);
     } catch {
       return resolve5(r);
     }
-  });
+  }))];
 }
 function hasEvalArgs(cmdBase, args) {
   const re = EVAL_ARGS[cmdBase];
@@ -12822,7 +12841,7 @@ var init_activity = __esm({
 
 // src/panel/workbench.mjs
 import { existsSync as existsSync25, mkdirSync as mkdirSync20, readFileSync as readFileSync22, readdirSync as readdirSync5, realpathSync as realpathSync3, renameSync as renameSync12, rmSync as rmSync2, rmdirSync, statSync as statSync9, writeFileSync as writeFileSync18 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir as tmpdir2 } from "node:os";
 import { basename as basename4, dirname as dirname19, extname, isAbsolute as isAbsolute4, join as join18, relative as relative3, resolve as resolve8, sep as sep4 } from "node:path";
 import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
@@ -13432,7 +13451,7 @@ var init_workbench = __esm({
             return true;
           } catch (e2) {
             try {
-              const trash = join18(tmpdir(), `agent-collab-mutex-${process.pid}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+              const trash = join18(tmpdir2(), `agent-collab-mutex-${process.pid}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
               renameSync12(dir, trash);
               try {
                 rmSync2(trash, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
@@ -18215,7 +18234,7 @@ function parseDirTime(name) {
   if (!m) return null;
   const [, d, hms] = m;
   const iso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${hms.slice(0, 2)}:${hms.slice(2, 4)}:${hms.slice(4, 6)}.${hms.slice(6, 9)}`;
-  const at = Date.parse(`${iso}+08:00`);
+  const at = Date.parse(`${iso}Z`);
   return Number.isFinite(at) ? at : null;
 }
 var TERMINAL4;
@@ -18242,7 +18261,7 @@ function parseDirTime2(name) {
   const m = /^(\d{8})(\d{9})/.exec(String(name ?? ""));
   if (!m) return null;
   const [, d, hms] = m;
-  const at = Date.parse(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${hms.slice(0, 2)}:${hms.slice(2, 4)}:${hms.slice(4, 6)}.${hms.slice(6, 9)}+08:00`);
+  const at = Date.parse(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${hms.slice(0, 2)}:${hms.slice(2, 4)}:${hms.slice(4, 6)}.${hms.slice(6, 9)}Z`);
   return Number.isFinite(at) ? at : null;
 }
 function artifactBytes(checks) {
@@ -21124,12 +21143,14 @@ function loadConfig() {
   const errs = validateConfig(raw, rawText);
   if (errs.length) throw new Error(`\u914D\u7F6E schema \u6821\u9A8C\u5931\u8D25\uFF1A
 ${formatConfigErrors(errs)}`);
+  const rawSessions = raw.sessionsRoot;
+  const defaultSessions = embedded ? resolve10(configDir, !rawSessions || rawSessions === "../sessions" ? "./sessions" : rawSessions) : resolve10(configDir, rawSessions ?? "../sessions");
   return {
     ...raw,
     // 配置目录要带出来：方案/团队预设落在 config/presets.json，与 collab.json 同处，
     // 单文件分发时 configDir 就是产物所在目录，不会写到用户 cwd 里去。
     configDir,
-    sessionsRoot: process.env.AGENT_COLLAB_SESSIONS ?? resolve10(configDir, raw.sessionsRoot ?? (embedded ? "./sessions" : "../sessions")),
+    sessionsRoot: process.env.AGENT_COLLAB_SESSIONS ?? defaultSessions,
     panel: { port: 7788, host: "127.0.0.1", ...raw.panel ?? {} }
   };
 }
@@ -21561,7 +21582,7 @@ async function cmdDemo(argv) {
     console.log("\n\uFF08--no-panel\uFF1A\u4E0D\u8D77\u9762\u677F\uFF09");
   }
 }
-var HERE2, ROOT, MOCK_TASKS, APPROVAL_TASK, cmd, rest, flags, positional;
+var HERE2, IS_SINGLE, ROOT, MOCK_TASKS, APPROVAL_TASK, cmd, rest, flags, positional;
 var init_cli = __esm({
   async "src/cli.mjs"() {
     init_factory();
@@ -21574,7 +21595,8 @@ var init_cli = __esm({
     init_configSchema();
     init_assets();
     HERE2 = dirname24(fileURLToPath6(import.meta.url));
-    ROOT = resolve10(HERE2, "..");
+    IS_SINGLE = Boolean(globalThis.__COLLAB_ASSETS__);
+    ROOT = IS_SINGLE ? HERE2 : resolve10(HERE2, "..");
     MOCK_TASKS = [
       {
         title: "\u751F\u6210\u65B9\u6848\u8981\u70B9\u6E05\u5355",

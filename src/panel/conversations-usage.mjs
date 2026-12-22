@@ -18,12 +18,12 @@ const DRIVER_LABELS = {
   manual: '本人',
 };
 
-/** 目录名形如 20261207113156924-contract-v2，前 17 位是本地时间戳。 */
+/** 目录名形如 20261207113156924-contract-v2，前 17 位是 UTC 时间戳。 */
 function parseDirTime(name) {
   const m = /^(\d{8})(\d{9})/.exec(String(name ?? ''));
   if (!m) return null;
   const [, d, hms] = m;
-  const at = Date.parse(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${hms.slice(0, 2)}:${hms.slice(2, 4)}:${hms.slice(4, 6)}.${hms.slice(6, 9)}+08:00`);
+  const at = Date.parse(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${hms.slice(0, 2)}:${hms.slice(2, 4)}:${hms.slice(4, 6)}.${hms.slice(6, 9)}Z`);
   return Number.isFinite(at) ? at : null;
 }
 

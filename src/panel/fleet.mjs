@@ -190,6 +190,6 @@ function parseDirTime(name) {
   if (!m) return null;
   const [, d, hms] = m;
   const iso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${hms.slice(0, 2)}:${hms.slice(2, 4)}:${hms.slice(4, 6)}.${hms.slice(6, 9)}`;
-  const at = Date.parse(`${iso}+08:00`);
+  const at = Date.parse(`${iso}Z`);
   return Number.isFinite(at) ? at : null;
 }

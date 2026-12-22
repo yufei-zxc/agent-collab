@@ -12,6 +12,7 @@
  */
 import { execFile } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { defaultRegistry } from '../core/pluginRegistry.mjs';
 
@@ -128,14 +129,25 @@ function sendWecomCli(envelope, channel, ctx) {
   const configDir = channel.configDir || process.env.WECOM_CLI_CONFIG_DIR || '';
   const timeoutMs = Math.max(1000, Number(channel.timeoutMs) || DEFAULT_TIMEOUT_MS);
   // 只传最小必要环境变量给 wecom-cli；PATH 用干净的系统路径（宿主注入的 PATH 可能被沙箱 shim 改写导致 CLI 退出码 5）
-  const winRoot = process.env.SYSTEMROOT || process.env.SystemRoot || 'C:\\Windows';
-  const childEnv = {
-    PATH: [join(winRoot, 'System32'), winRoot, join(winRoot, 'System32', 'Wbem')].join(';'),
-    SYSTEMROOT: winRoot,
-    USERPROFILE: process.env.USERPROFILE || 'C:\\Users\\Default',
-    TEMP: process.env.TEMP || process.env.TMP || 'C:\\Windows\\Temp',
-    TMP: process.env.TMP || process.env.TEMP || 'C:\\Windows\\Temp',
-  };
+  let childEnv;
+  if (process.platform === 'win32') {
+    const winRoot = process.env.SYSTEMROOT || process.env.SystemRoot || 'C:\\Windows';
+    childEnv = {
+      PATH: [join(winRoot, 'System32'), winRoot, join(winRoot, 'System32', 'Wbem')].join(';'),
+      SYSTEMROOT: winRoot,
+      USERPROFILE: process.env.USERPROFILE || 'C:\\Users\\Default',
+      TEMP: process.env.TEMP || process.env.TMP || 'C:\\Windows\\Temp',
+      TMP: process.env.TMP || process.env.TEMP || 'C:\\Windows\\Temp',
+    };
+  } else {
+    const tmp = process.env.TMPDIR || process.env.TMP || tmpdir();
+    childEnv = {
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      HOME: process.env.HOME || homedir(),
+      TMPDIR: tmp,
+      TMP: tmp,
+    };
+  }
   if (configDir) childEnv.WECOM_CLI_CONFIG_DIR = configDir;
   return new Promise((resolve) => {
     execFile(cliPath, ['message', 'aibot', 'send', '--json', payload], {

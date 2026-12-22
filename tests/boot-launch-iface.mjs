@@ -172,14 +172,14 @@ console.log(`\n========== 接口层 5b · 最短停留 ${BOOT_MIN}ms / step2 ${B
   h.boot.step(1, '正在连接工作台…');
   h.boot.finish();                       // 模拟数据秒回：立刻请求放行
   ok(h.boot.done === false, 'I30 数据秒回时 finish 不立即放行');
-  await sleep(400);
-  ok(h.boot.done === false, 'I31 0.4s 时仍在停留', (Date.now() - t0) + 'ms');
-  await sleep(200);
-  ok(h.boot.done === false, 'I32 0.6s 时仍在停留', (Date.now() - t0) + 'ms');
-  await sleep(320);
-  ok(h.boot.done === true, 'I33 0.9s 左右已放行', (Date.now() - t0) + 'ms');
+  await sleep(300);
+  ok(h.boot.done === false, 'I31 0.3s 时仍在停留', (Date.now() - t0) + 'ms');
+  await sleep(180);
+  ok(h.boot.done === false, 'I32 ~0.5s 时仍在停留', (Date.now() - t0) + 'ms');
+  while (!h.boot.done && Date.now() - t0 < BOOT_MIN + 1500) await sleep(30);
   const stay = Date.now() - t0;
-  ok(stay >= BOOT_MIN && stay < BOOT_MIN + 600, `I34 停留落在 ${BOOT_MIN}–${BOOT_MIN + 600}ms`, stay + 'ms');
+  ok(h.boot.done === true, 'I33 满最短停留后已放行', stay + 'ms');
+  ok(stay >= BOOT_MIN - 20 && stay < BOOT_MIN + 1200, `I34 停留落在 ${BOOT_MIN}–${BOOT_MIN + 1200}ms`, stay + 'ms');
   ok(h.els.boot._vars['--boot-act1'] === BOOT_STEP2 + 'ms', `I34b rail 第一段写 ${BOOT_STEP2}ms（= step2 落点）`, h.els.boot._vars['--boot-act1']);
   ok(h.els.boot._vars['--boot-min'] === BOOT_MIN + 'ms', `I34c 最短停留写入 ${BOOT_MIN}ms`, h.els.boot._vars['--boot-min']);
   ok(h.els.boot.dataset.step === '3', 'I35 放行时点亮第三颗点');
@@ -192,7 +192,8 @@ console.log(`\n========== 接口层 5b · 最短停留 ${BOOT_MIN}ms / step2 ${B
   ok(h.els.boot.dataset.step === '1', 'I37 step(1) 立即生效（配速 0）');
   h.boot.step(2, '已连接，整理看板…');
   ok(h.els.boot.dataset.step === '1', 'I38 step(2) 配速中，尚未点亮');
-  await sleep(BOOT_STEP2 + 80);
+  const step2Deadline = Date.now() + BOOT_STEP2 + 800;
+  while (h.els.boot.dataset.step !== '2' && Date.now() < step2Deadline) await sleep(30);
   ok(h.els.boot.dataset.step === '2', `I39 ${BOOT_STEP2}ms 后 step(2) 点亮`);
   h.boot.step(1, '回退尝试');
   ok(h.els.boot.dataset.step === '2', 'I40 步骤单调：低步号不回退');

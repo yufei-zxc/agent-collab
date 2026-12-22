@@ -32,7 +32,9 @@ import { validateConfig, formatConfigErrors } from './configSchema.mjs';
 import { embeddedAsset } from './assets.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, '..');
+// 单文件产物位于项目根目录或任意分发目录，本身就是根；源码模式 src/cli.mjs 需上退一级
+const IS_SINGLE = Boolean(globalThis.__COLLAB_ASSETS__);
+const ROOT = IS_SINGLE ? HERE : resolve(HERE, '..');
 
 function loadConfig() {
   // 配置来源优先级：环境变量 AGENT_COLLAB_CONFIG > 项目/cwd config/collab.json > 项目/cwd config/collab.example.json > 内嵌默认（单文件分发）
@@ -71,13 +73,18 @@ function loadConfig() {
   // 未知键静默忽略是踩过的坑（键名写错=配置没生效但没人知道），这里直接报错带行号
   const errs = validateConfig(raw, rawText);
   if (errs.length) throw new Error(`配置 schema 校验失败：\n${formatConfigErrors(errs)}`);
+  const rawSessions = raw.sessionsRoot;
+  // 内嵌配置来自 config/collab.json（默认相对 config/ 的 ../sessions）；单文件无外部配置时
+  // configDir 就是产物所在目录，须将默认 ../sessions 收敛到同级 ./sessions，避免向上逃逸到父目录/根目录
+  const defaultSessions = embedded
+    ? resolve(configDir, !rawSessions || rawSessions === '../sessions' ? './sessions' : rawSessions)
+    : resolve(configDir, rawSessions ?? '../sessions');
   return {
     ...raw,
     // 配置目录要带出来：方案/团队预设落在 config/presets.json，与 collab.json 同处，
     // 单文件分发时 configDir 就是产物所在目录，不会写到用户 cwd 里去。
     configDir,
-    sessionsRoot: process.env.AGENT_COLLAB_SESSIONS
-      ?? resolve(configDir, raw.sessionsRoot ?? (embedded ? './sessions' : '../sessions')),
+    sessionsRoot: process.env.AGENT_COLLAB_SESSIONS ?? defaultSessions,
     panel: { port: 7788, host: '127.0.0.1', ...(raw.panel ?? {}) },
   };
 }

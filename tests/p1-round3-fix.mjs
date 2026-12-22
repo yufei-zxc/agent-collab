@@ -6,7 +6,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -44,16 +44,33 @@ const profileSchema = (d) => (
 const v1Schema = (d) => (d && typeof d === 'object' && !Array.isArray(d) && d.version === 1) || '需要 { version: 1 }';
 const jsonEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const TMP = mkdtempSync(join(tmpdir(), 'agent-collab-p1-r3-'));
-const USER = spawnSync('whoami', { encoding: 'utf8' }).stdout.trim();
+const IS_WIN = process.platform === 'win32';
+const USER = IS_WIN ? spawnSync('whoami', { encoding: 'utf8' }).stdout.trim() : '';
 const icacls = (...args) => spawnSync('icacls', args, { encoding: 'utf8' });
 
 function denyWrite(dir) {
-  const r = icacls(dir, '/deny', `${USER}:(W,D)`);
-  return { ok: r.status === 0, status: r.status, out: `${r.stdout} ${r.stderr}` };
+  if (IS_WIN) {
+    const r = icacls(dir, '/deny', `${USER}:(W,D)`);
+    return { ok: r.status === 0, status: r.status, out: `${r.stdout} ${r.stderr}` };
+  }
+  try {
+    chmodSync(dir, 0o555);
+    return { ok: true, status: 0, out: '' };
+  } catch (e) {
+    return { ok: false, status: 1, out: String(e?.message ?? e) };
+  }
 }
 function allowWrite(dir) {
-  const r = icacls(dir, '/remove:d', USER);
-  return { ok: r.status === 0, status: r.status, out: `${r.stdout} ${r.stderr}` };
+  if (IS_WIN) {
+    const r = icacls(dir, '/remove:d', USER);
+    return { ok: r.status === 0, status: r.status, out: `${r.stdout} ${r.stderr}` };
+  }
+  try {
+    chmodSync(dir, 0o755);
+    return { ok: true, status: 0, out: '' };
+  } catch (e) {
+    return { ok: false, status: 1, out: String(e?.message ?? e) };
+  }
 }
 function errorCode(fn) {
   try { fn(); return null; } catch (e) { return e?.code ?? 'UNKNOWN'; }

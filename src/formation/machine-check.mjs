@@ -18,16 +18,23 @@ const under = (child, parent) => { const c = norm(child); const p = norm(parent)
 
 /** 受信任的可执行文件根目录：node 自身目录 + 系统标准目录（WorkBuddy P0-5：防止把任意 exe 改名成 node.exe 绕过白名单） */
 function trustedRoots() {
-  const roots = [dirname(process.execPath)];
+  const nodeDir = dirname(process.execPath);
+  const roots = [nodeDir];
+  try {
+    const realNodeDir = dirname(realpathSync(process.execPath));
+    if (realNodeDir !== nodeDir) roots.push(realNodeDir);
+  } catch { /* ignore */ }
   if (IS_WIN) {
     if (process.env.ProgramFiles) roots.push(process.env.ProgramFiles);
     if (process.env['ProgramFiles(x86)']) roots.push(process.env['ProgramFiles(x86)']);
     if (process.env.SystemRoot) roots.push(join(process.env.SystemRoot, 'System32'));
     if (process.env.LOCALAPPDATA) roots.push(join(process.env.LOCALAPPDATA, 'Programs'));
   } else {
-    roots.push('/usr/bin', '/usr/local/bin', '/bin', '/opt/homebrew/bin', '/opt/local/bin');
+    // Linux/macOS 上 npm/npx 通常是 bin/npm → ../lib/node_modules/npm/bin/npm-cli.js 符号链接
+    for (const d of [...roots]) roots.push(resolve(d, '..', 'lib', 'node_modules'));
+    roots.push('/usr/bin', '/usr/local/bin', '/bin', '/opt/homebrew/bin', '/opt/local/bin', '/usr/share/nodejs');
   }
-  return roots.map((r) => { try { return realpathSync(r); } catch { return resolve(r); } });
+  return [...new Set(roots.map((r) => { try { return realpathSync(r); } catch { return resolve(r); } }))];
 }
 
 const EVAL_ARGS = {
