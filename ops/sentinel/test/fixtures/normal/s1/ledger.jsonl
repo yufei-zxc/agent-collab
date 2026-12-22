@@ -1,0 +1,4 @@
+{"at":"2026-12-07T12:00:01.000Z","step":"session.created","dir":"fixtures/s1"}
+{"at":"2026-12-07T12:00:02.000Z","step":"tasks.decomposed","count":1}
+{"at":"2026-12-07T12:00:03.000Z","step":"task.assigned","taskId":"T-1","driver":"doubao"}
+{"at":"2026-12-07T12:00:04.000Z","step":"task.failed","taskId":"T-1","detail":"boom"}

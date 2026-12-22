@@ -1,0 +1,153 @@
+{
+  "$comment": "脱敏示例：复制为 config/collab.json 后按本机环境填写；真实配置已被 .gitignore 忽略，禁止提交。",
+  "version": 2,
+  "sessionsRoot": "../sessions",
+  "routePolicy": {
+    "maxConcurrent": 1,
+    "weights": {
+      "fit": 0.6,
+      "availability": 0.25,
+      "cost": 0.15
+    }
+  },
+  "scheduler": {
+    "parallel": false,
+    "cliMax": 2,
+    "guiMax": 1,
+    "$comment": "parallel=false 时逐条串行（旧行为）。开了以后：GUI 成员固定 1 个（抢真人桌面），CLI 成员最多 cliMax 个；同一改动目录的写任务仍然串行。"
+  },
+  "panel": {
+    "port": 7788,
+    "host": "127.0.0.1",
+    "$comment": "只监听回环地址：面板能批准不可逆动作，不该暴露到局域网。端口占用会自动顺延。"
+  },
+  "notify": {
+    "channels": [
+      {
+        "type": "json"
+      },
+      {
+        "type": "console"
+      },
+      {
+        "type": "wecom",
+        "enabled": false,
+        "$comment": "按需填写企业微信机器人配置（不要提交真实值）",
+        "timeoutMs": 8000
+      },
+      {
+        "type": "feishu",
+        "enabled": false,
+        "$comment": "按需填写飞书 CLI 路径（不要提交真实值）",
+        "cliPath": "",
+        "pollIntervalMs": 3000,
+        "timeoutMs": 15000
+      },
+      {
+        "type": "wecom-cli",
+        "enabled": false,
+        "cliPath": "",
+        "configDir": "",
+        "chatId": "",
+        "timeoutMs": 10000,
+        "$comment": "按需填写企业微信 CLI 路径、配置目录与会话 ID（不要提交真实值）"
+      }
+    ]
+  },
+  "drivers": [
+    {
+      "id": "mock-planner",
+      "kind": "mock",
+      "latencyMs": 200,
+      "persona": "规划型成员",
+      "cost": 1,
+      "capabilities": {
+        "text": 0.9,
+        "file-write": 0.8,
+        "planning": 0.95
+      }
+    },
+    {
+      "id": "mock-writer",
+      "kind": "mock",
+      "latencyMs": 400,
+      "persona": "写作型成员",
+      "cost": 1.2,
+      "capabilities": {
+        "text": 0.95,
+        "file-write": 0.95,
+        "writing": 0.95
+      }
+    },
+    {
+      "id": "doubao",
+      "kind": "doubao",
+      "enabled": true,
+      "cost": 3,
+      "autoGrantPermission": true,
+      "capabilities": {
+        "file-write": 0.9,
+        "local-exec": 0.9,
+        "gui-control": 0.85
+      },
+      "$comment": "真跑前把 enabled 改为 true；需豆包以 --remote-debugging-port=9222 启动且处于工作模式。cost 高是因为它占用真人桌面。"
+    },
+    {
+      "id": "workbuddy",
+      "kind": "workbuddy-cli",
+      "enabled": false,
+      "cost": 2,
+      "permissionMode": "acceptEdits",
+      "timeoutMs": 1200000,
+      "capabilities": {
+        "file-write": 0.95,
+        "local-exec": 0.9,
+        "doc-gen": 0.92,
+        "analysis": 0.9
+      },
+      "$comment": "非交互路线：内置 codebuddy CLI（-p + JSON 输出 + --add-dir 限定可写目录）。该安装包只有 lite 构建、没有交互界面，因此凭据必须外部提供：npm run wb:set-token 写入 .credentials/codebuddy-token（需同时带 CODEBUDDY_INTERNET_ENVIRONMENT=internal，否则中国版会认证失败）。未配凭据时静态判失败、不启子进程、路由自动跳过。诊断：npm run wb:diagnose。"
+    },
+    {
+      "id": "workbuddy-ui",
+      "kind": "workbuddy",
+      "enabled": true,
+      "cost": 3,
+      "capabilities": {
+        "file-write": 0.95,
+        "local-exec": 0.95,
+        "doc-gen": 0.9,
+        "writing": 0.9,
+        "gui-control": 0.8
+      },
+      "$comment": "已接通（2026-12-04 14:36 真机验证通过）。前置：WorkBuddy 以 --remote-debugging-port=9223 启动（双击 wb-restart-with-cdp.cmd，每次重启应用后都要重跑），选择器已 calibrated。硬约束：应用只有 1 个 renderer 页面，driver 与用户共享同一视图——派单期间不得切换会话，否则 readResult 会读到别的会话。改版后重跑 scripts/probe-ui.mjs 重新校准。"
+    },
+    {
+      "id": "qwenwork-ui",
+      "kind": "qwenwork",
+      "enabled": true,
+      "cost": 3,
+      "endpoint": "http://127.0.0.1:9225",
+      "capabilities": {
+        "file-write": 0.92,
+        "local-exec": 0.9,
+        "doc-gen": 0.9,
+        "gui-control": 0.85
+      },
+      "$comment": "千问办公（QwenWork 2.5.0，2026-12-10 校准）。前置：QwenWorkCN.exe --remote-debugging-port=9225（Launcher.exe 不转发调试参数，用 qw-restart-with-cdp.cmd 它会自动挑最新版本目录）；选择器已 calibrated，会话锁用 URL 的 chat id。selectorsPath 不写，按 kind 自动取 drivers/qwenwork-selectors.json。"
+    },
+    {
+      "id": "dsh",
+      "kind": "dsh",
+      "enabled": false,
+      "cost": 2,
+      "capabilities": {
+        "file-write": 0.9,
+        "local-exec": 0.9,
+        "doc-gen": 0.95,
+        "gui-control": 0.8
+      },
+      "endpoint": "http://127.0.0.1:9224",
+      "$comment": "审查/方案成员。WorkBuddy 积分耗尽后由 DSH 接手设计与代码审查。doc-gen 0.95 高于 workbuddy-ui 的 0.9，方案类任务优先路由到它。复用 WorkBuddyDriver（DSH 也是 Electron，且无 CLI）。前置：DSH 以 --remote-debugging-port=9224 启动（桌面「启动DSH（协作）」），且 dsh-selectors.json 必须 calibrated——未校准时 health 返回 false、路由自动跳过，不会误派。selectorsPath 不写，按 kind 自动取 drivers/dsh-selectors.json。"
+    }
+  ]
+}

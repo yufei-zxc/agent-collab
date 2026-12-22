@@ -1,0 +1,3 @@
+{"at":"2026-12-07T12:00:01.000Z","step":"task.failed","taskId":"T-1","detail":"boom-1"}
+{"at":"2026-12-07T12:00:02.000Z","step":"task.blocked","taskId":"T-2","reason":"缺凭据"}
+{"at":"2026-12-07T12:00:03.000Z","step":"summary.written","path":"x/summary.md","okCount":1}

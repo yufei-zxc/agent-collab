@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>编队 · agent-collab</title>
+<style>
+  :root {
+    --bg: #0f1216;
+    --panel: #161b22;
+    --line: #232b36;
+    --text: #d7dee8;
+    --muted: #8b97a8;
+    --dim: #5d6879;
+    --ok: #3fb950;
+    --bad: #f85149;
+    --warn: #d29922;
+    --run: #388bfd;
+    --skip: #6e7681;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--panel);
+    position: sticky; top: 0; z-index: 5;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  header .stat { color: var(--muted); font-size: 12px; }
+  header a, header button {
+    color: var(--text); background: transparent; border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    text-decoration: none;
+  }
+  header button:hover, header a:hover { border-color: var(--dim); }
+  header button.on { border-color: var(--run); color: #79c0ff; }
+
+  #legend { display: flex; gap: 14px; padding: 8px 18px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+  #chart { padding: 0 18px 12px; }
+  .axis { display: grid; grid-template-columns: 150px 1fr; margin-bottom: 6px; }
+  .axis .ticks { position: relative; height: 18px; color: var(--dim); font-size: 11px; }
+  .axis .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  .lane { display: grid; grid-template-columns: 150px 1fr; align-items: center; min-height: 42px; border-top: 1px solid var(--line); }
+  .lane:first-of-type { border-top: none; }
+  .lane-head { padding-right: 10px; }
+  .lane-head .nm { display: block; font-weight: 600; }
+  .lane-head .meta { display: block; color: var(--dim); font-size: 11px; }
+  .lane-track { position: relative; height: 34px; background: linear-gradient(90deg, rgba(255,255,255,.02), rgba(255,255,255,0)); border-radius: 4px; }
+  .seg {
+    position: absolute; top: 9px; height: 16px; border-radius: 3px; min-width: 3px;
+    cursor: pointer; opacity: .9;
+  }
+  .seg:hover { opacity: 1; outline: 1px solid #fff3; }
+  .seg.done { background: var(--ok); }
+  .seg.failed, .seg.unrouted, .seg.rejected { background: var(--bad); }
+  .seg.blocked, .seg.pending { background: var(--warn); }
+  .seg.running { background: var(--run); }
+  .seg.skipped { background: var(--skip); }
+
+  #empty { padding: 40px 18px; color: var(--dim); }
+
+  #detail {
+    margin: 10px 18px 22px; padding: 12px 14px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; display: none;
+  }
+  #detail.on { display: block; }
+  #detail .row { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+  #detail .row b { color: var(--text); font-weight: 600; }
+  #detail .title { font-size: 13px; margin-bottom: 8px; }
+  #detail .verdict { color: var(--muted); font-size: 12px; margin-top: 8px; word-break: break-all; }
+
+  #err { margin: 12px 18px; color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>编队</h1>
+  <span class="stat" id="range">读取中…</span>
+  <span class="spacer"></span>
+  <span class="stat" id="count"></span>
+  <button id="w-all" class="on" type="button">全部</button>
+  <button id="w-2h" type="button">近 2 小时</button>
+  <button id="w-30m" type="button">近 30 分钟</button>
+  <button id="reload" type="button">刷新</button>
+  <a href="/">工作台</a>
+  <a href="/room.html">会议厅</a>
+</header>
+
+<div id="legend">
+  <span><i style="background:var(--ok)"></i>完成</span>
+  <span><i style="background:var(--bad)"></i>失败 / 打回</span>
+  <span><i style="background:var(--warn)"></i>卡住 / 待批</span>
+  <span><i style="background:var(--run)"></i>在跑</span>
+  <span><i style="background:var(--skip)"></i>跳过</span>
+  <span>横向一根时间轴，一列一个成员；点方块看详情</span>
+</div>
+
+<div id="chart"></div>
+<div id="empty" hidden>还没有账本记录。派一单之后这里就会长出泳道。</div>
+<div id="err" hidden></div>
+
+<div id="detail">
+  <div class="title" id="d-title"></div>
+  <div class="row" id="d-row"></div>
+  <div class="verdict" id="d-verdict"></div>
+</div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let DATA = null;
+let WINDOW = 'all';
+
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+const hhmmss = (ms) => {
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+const dur = (ms) => {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${(ms / 60000).toFixed(1)}min`;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function load() {
+  $('err').hidden = true;
+  try {
+    const res = await fetch('/api/fleet?limit=120', { cache: 'no-store' });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '读取失败');
+    DATA = data;
+    render();
+  } catch (error) {
+    $('err').hidden = false;
+    $('err').textContent = `读不到账本：${error.message}`;
+  }
+}
+
+function windowRange() {
+  if (!DATA || DATA.from == null) return null;
+  const to = DATA.to;
+  if (WINDOW === '2h') return [Math.max(DATA.from, to - 2 * 3600 * 1000), to];
+  if (WINDOW === '30m') return [Math.max(DATA.from, to - 30 * 60 * 1000), to];
+  return [DATA.from, Math.max(DATA.to, DATA.from + 60000)];
+}
+
+function render() {
+  const chart = $('chart');
+  chart.innerHTML = '';
+  const r = windowRange();
+  if (!r || !DATA.lanes.length) {
+    $('empty').hidden = false;
+    $('range').textContent = '—';
+    return;
+  }
+  $('empty').hidden = true;
+  const [t0, t1] = r;
+  const span = Math.max(t1 - t0, 1);
+  $('range').textContent = `${hhmmss(t0)} → ${hhmmss(t1)}（跨度 ${dur(span)}）`;
+  const c = DATA.counted || {};
+  $('count').textContent = `${c.sessions ?? 0} 个会话 / ${c.tasks ?? 0} 单`;
+
+  // 顶部时间刻度
+  const axis = document.createElement('div');
+  axis.className = 'axis';
+  const ticks = document.createElement('div');
+  ticks.className = 'ticks';
+  for (let i = 0; i <= 6; i += 1) {
+    const s = document.createElement('span');
+    s.style.left = `${(i / 6) * 100}%`;
+    s.textContent = hhmmss(t0 + (span * i) / 6);
+    ticks.appendChild(s);
+  }
+  axis.appendChild(document.createElement('div'));
+  axis.appendChild(ticks);
+  chart.appendChild(axis);
+
+  for (const lane of DATA.lanes) {
+    const inWindow = lane.tasks.filter((t) => (t.end ?? t.start) >= t0 && t.start <= t1);
+    const row = document.createElement('div');
+    row.className = 'lane';
+    const head = document.createElement('div');
+    head.className = 'lane-head';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = lane.name;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = `${lane.tasks.length} 单 · 完成 ${lane.done} · 失败 ${lane.failed} · 均 ${dur(lane.avgMs)}`;
+    head.appendChild(nm);
+    head.appendChild(meta);
+    const track = document.createElement('div');
+    track.className = 'lane-track';
+    for (const t of inWindow) {
+      const start = Math.max(t.start, t0);
+      const end = Math.max(t.end ?? Date.now(), start);
+      const left = ((start - t0) / span) * 100;
+      const width = Math.max(((end - start) / span) * 100, 0.12);
+      const seg = document.createElement('div');
+      seg.className = `seg ${t.status}`;
+      seg.style.left = `${left}%`;
+      seg.style.width = `${width}%`;
+      seg.title = `${lane.name}｜${t.status}｜${hhmmss(t.start)}（${dur(t.ms)}）\n${t.sessionLabel}`;
+      seg.addEventListener('click', () => showDetail(t));
+      track.appendChild(seg);
+    }
+    row.appendChild(head);
+    row.appendChild(track);
+    chart.appendChild(row);
+  }
+}
+
+function showDetail(t) {
+  $('detail').classList.add('on');
+  $('d-title').textContent = t.sessionLabel || t.sessionId;
+  const statusText = {
+    done: '完成', rejected: '验收不通过', failed: '失败', blocked: '卡住',
+    pending: '待批', unrouted: '没派出去', skipped: '跳过', running: '在跑',
+  }[t.status] ?? t.status;
+  $('d-row').innerHTML = [
+    `状态 <b>${esc(statusText)}</b>`,
+    `成员 <b>${esc(t.driverId ?? '未指派')}</b>`,
+    `耗时 <b>${esc(dur(t.ms))}</b>`,
+    `开始 <b>${esc(hhmmss(t.start))}</b>`,
+    `任务 <b>${esc(t.taskId)}</b>`,
+    `会话 <b>${esc(t.sessionId)}</b>`,
+  ].join('　');
+  $('d-verdict').textContent = t.verdict ? `结论：${t.verdict}` : '';
+}
+
+for (const [id, w] of [['w-all', 'all'], ['w-2h', '2h'], ['w-30m', '30m']]) {
+  $(id).addEventListener('click', () => {
+    WINDOW = w;
+    for (const x of ['w-all', 'w-2h', 'w-30m']) $(x).classList.toggle('on', x === id);
+    render();
+  });
+}
+$('reload').addEventListener('click', load);
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>

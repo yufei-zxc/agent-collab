@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>启动动效 · 离线诊断页</title>
+<!--
+  ============================================================================
+  这个文件是「启动动效」的离线复现页，由 src/panel/index.html 原样抽出：
+    - #boot 的 CSS 规则与 @keyframes：逐字复制，未做任何修改
+    - boot 对象与 BOOT_* 常量：逐字复制，未做任何修改
+    - motion 接口层 / reduceMotion：逐字复制
+  区别只有两点（为了让页面能脱离后端独立运行）：
+    1) 用假的三栏内容代替真实接口数据
+    2) 加了底部的「诊断面板」，把关键状态实时打出来
+
+  用法：双击打开即可。看到遮罩 = 动效正常；看不到 = 诊断面板会说明原因。
+  ============================================================================
+-->
+<style>
+  /* ---------- 从 index.html 复制的 token（dark 主题原值） ---------- */
+  :root {
+    --bg: #191820; --panel: #25222e; --panel-2: #2d2a38;
+    --line: #3b3748; --line-2: #4d4860;
+    --text: #f2f0f7; --muted: #aaa4bb; --dim: #756f82;
+    --ok: #2dd4bf; --warn: #e8b862; --bad: #f2839c;
+    --accent: #a78bfa; --accent-text: #1a1230;
+    --accent-bg: #2e2340; --accent-line: #55417d;
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+    --run: #4c9aff; --run-bg: #1a2b4a; --run-line: #2f5590; --run-text: #a9cdff;
+    --font-ui: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    --header-h: 48px;
+    --dur-fast: 80ms; --dur-base: 140ms; --dur-slow: 240ms;
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.5 var(--font-ui);
+    display: flex; flex-direction: column;
+  }
+
+  /* ======================================================================
+     ↓↓↓ 以下 #boot 全部规则逐字复制自 index.html 第 1264–1324 行 ↓↓↓
+     ====================================================================== */
+
+  /* ---- 工作台启动 ---- */
+  #boot {
+    position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+    background:
+      radial-gradient(560px 320px at 50% 46%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%),
+      var(--bg);
+    /* 兜底：即使 JS 全挂，3.6s 后也自己淡出并不可见。 */
+    animation: boot-failsafe 3600ms linear both;
+  }
+  #boot[hidden] { display: none; }
+  .boot-core { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .boot-mark {
+    position: relative; width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center;
+    color: var(--accent-text); font-weight: 800; font-size: 24px; letter-spacing: -1px;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--ok) 72%, var(--accent)));
+    box-shadow: 0 10px 28px var(--accent-soft), 0 1px 0 rgba(255,255,255,.28) inset;
+    animation: boot-mark 420ms var(--ease-out) both;
+  }
+  .boot-mark::before {
+    content: ''; position: absolute; inset: -2px; border-radius: inherit; pointer-events: none;
+    border: 1px solid var(--accent); opacity: 0;
+    animation: boot-ring 1300ms var(--ease-out) 120ms both;
+  }
+  .boot-rail {
+    position: relative; width: 168px; height: 2px; border-radius: 2px; overflow: hidden;
+    background: color-mix(in srgb, var(--line-2) 70%, transparent);
+  }
+  .boot-rail > i {
+    position: absolute; inset: 0; transform-origin: 0 50%;
+    background: linear-gradient(90deg, var(--accent), var(--run));
+    animation: boot-fill 1400ms var(--ease-out) 140ms both;
+  }
+  .boot-dots { display: flex; gap: 8px; }
+  .boot-dots > i {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--line-2);
+    transition: background var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+  }
+  #boot[data-step="1"] .boot-dots > i:nth-child(-n+1),
+  #boot[data-step="2"] .boot-dots > i:nth-child(-n+2),
+  #boot[data-step="3"] .boot-dots > i { background: var(--run); transform: scale(1.3); }
+  .boot-step { font-size: 12.5px; color: var(--muted); letter-spacing: .2px; min-height: 1.4em; }
+  #boot.is-done { pointer-events: none; animation: boot-out 460ms var(--ease-out) both; }
+  #boot.is-done .boot-core { animation: boot-core-out 460ms var(--ease-out) both; }
+
+  @keyframes boot-failsafe { 0%, 86% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
+  @keyframes boot-mark     { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.72); } to { opacity: 1; transform: none; } }
+  @keyframes boot-ring     { from { opacity: .85; transform: scale(1); } to { opacity: 0; transform: scale(1.9); } }
+  @keyframes boot-fill     { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes boot-out      { from { opacity: 1; } to { opacity: 0; visibility: hidden; } }
+  @keyframes boot-core-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate3d(0, -10px, 0) scale(.96); } }
+
+  /* 遮罩退场后三栏再错峰入场 */
+  html:not(.is-booted) body > header,
+  html:not(.is-booted) #stage > .col { animation: none; }
+  html.is-booted body > header      { animation: boot-col 300ms var(--ease-out) 0ms both; }
+  html.is-booted #stage > .col.left  { animation: boot-col 320ms var(--ease-out) 40ms both; }
+  html.is-booted #stage > .col.mid   { animation: boot-col 320ms var(--ease-out) 110ms both; }
+  html.is-booted #stage > .col.right { animation: boot-col 320ms var(--ease-out) 180ms both; }
+  @keyframes boot-col { from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.992); } to { opacity: 1; transform: none; } }
+
+  /* ======================================================================
+     ↑↑↑ 复制结束 ↑↑↑
+     ====================================================================== */
+
+  /* ---------- 以下是本页专用的假界面与诊断面板，不属于原面板 ---------- */
+  header {
+    height: var(--header-h); flex: none; display: flex; align-items: center; gap: 10px;
+    padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header b { font-size: 14px; }
+  header .tag { color: var(--muted); font-size: 12px; }
+  header .sp { flex: 1; }
+  header button {
+    font: inherit; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 12px; cursor: pointer;
+  }
+  header button:hover { border-color: var(--accent); }
+
+  /* 窄视口自动改单列，避免三栏被挤扁（诊断页要保证可读） */
+  #stage { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px 1fr 300px; gap: 12px; padding: 12px; }
+  @media (max-width: 900px) {
+    #stage { grid-template-columns: 1fr; }
+    .col { max-height: 120px; }
+  }
+  @media (max-width: 600px) {
+    header { flex-wrap: wrap; height: auto; padding: 8px 12px; }
+    header .tag { display: none; }
+    #diag { max-height: 55vh; }
+    #diag td:first-child { width: 120px; }
+  }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; }
+  .col h3 { margin: 0 0 10px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .4px; }
+  .fake { height: 34px; border-radius: 6px; background: var(--panel-2); margin-bottom: 8px; }
+  .fake.run { background: var(--run-bg); border: 1px solid var(--run-line); }
+
+  /* 诊断面板 */
+  #diag {
+    flex: none; border-top: 1px solid var(--line); background: #0e0d12;
+    padding: 10px 16px; font: 12px/1.6 ui-monospace, Consolas, monospace;
+    max-height: 46vh; overflow: auto;
+  }
+  #diag h4 { margin: 0 0 6px; font: 600 12px var(--font-ui); color: var(--accent); }
+  #diag table { border-collapse: collapse; width: 100%; }
+  #diag td { padding: 2px 10px 2px 0; vertical-align: top; }
+  #diag td:first-child { color: var(--muted); white-space: nowrap; width: 190px; }
+  #diag .ok { color: var(--ok); }
+  #diag .bad { color: var(--bad); font-weight: 700; }
+  #diag .warn { color: var(--warn); }
+  #log { margin-top: 8px; color: var(--muted); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+
+<!-- ↓↓↓ #boot 节点逐字复制自 index.html 第 1416–1422 行 ↓↓↓ -->
+<div id="boot" data-step="0" aria-hidden="true">
+  <div class="boot-core">
+    <span class="boot-mark">A</span>
+    <div class="boot-rail"><i></i></div>
+    <div class="boot-dots"><i></i><i></i><i></i></div>
+    <div class="boot-step" id="boot-step">正在连接工作台…</div>
+  </div>
+</div>
+<!-- ↑↑↑ 复制结束 ↑↑↑ -->
+
+<header>
+  <b>启动动效 · 离线诊断页</b>
+  <span class="tag">无后端 · 无接口 · 双击即可运行</span>
+  <span class="sp"></span>
+  <button id="replay">重播启动动效</button>
+</header>
+
+<div id="stage">
+  <div class="col left">
+    <h3>左栏（会话列表占位）</h3>
+    <div class="fake"></div><div class="fake"></div><div class="fake"></div><div class="fake"></div>
+  </div>
+  <div class="col mid">
+    <h3>中栏（看板占位）</h3>
+    <div class="fake run"></div><div class="fake run"></div>
+    <div class="fake"></div><div class="fake"></div><div class="fake"></div>
+  </div>
+  <div class="col right">
+    <h3>右栏（详情占位）</h3>
+    <div class="fake"></div><div class="fake"></div><div class="fake"></div>
+  </div>
+</div>
+
+<div id="diag">
+  <h4>诊断面板（请把这一屏截图发给排查的人）</h4>
+  <table id="diag-table"></table>
+  <div id="log"></div>
+</div>
+
+<script>
+/* ======================================================================
+   ↓↓↓ 以下 JS 逐字复制自 index.html 第 1714–1795 行 ↓↓↓
+   ====================================================================== */
+
+const motionQuery = window.matchMedia
+  ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+function reduceMotion() {
+  return !!(motionQuery && motionQuery.matches);
+}
+
+/** 工作台启动遮罩：step 1 连接 → 2 拉数据 → 3 就绪，然后淡出。 */
+/** 遮罩最短停留：数据再快也至少露脸 1.6s，否则一闪而过根本看不见 */
+const BOOT_MIN_STAY = 1600;
+/** 硬上限：数据再慢也不让遮罩挡住工作台（必须 > BOOT_MIN_STAY） */
+const BOOT_HARD_CAP = 2600;
+/** 各步最早出现时刻 */
+const BOOT_STEP_AT = { 1: 0, 2: 700 };
+
+const boot = {
+  el: null, done: false, timer: null, t0: 0, at: 0, defer: null, stepDefer: null,
+  step(n, text) {
+    const el = this.el;
+    if (!el || this.done || n <= this.at) return;
+    const apply = () => {
+      this.stepDefer = null;
+      if (this.done || n <= this.at) return;
+      this.at = n;
+      el.dataset.step = String(n);
+      const t = $('boot-step');
+      if (t && text) t.textContent = text;
+    };
+    const wait = (BOOT_STEP_AT[n] ?? 0) - (performance.now() - this.t0);
+    if (wait > 0) {
+      if (!this.stepDefer) this.stepDefer = setTimeout(apply, wait);
+      return;
+    }
+    apply();
+  },
+  finish() {
+    const el = this.el;
+    if (!el || this.done) return;
+    const wait = BOOT_MIN_STAY - (performance.now() - this.t0);
+    if (wait > 0) {
+      if (!this.defer) this.defer = setTimeout(() => { this.defer = null; this.finish(); }, wait);
+      return;
+    }
+    if (this.stepDefer) { clearTimeout(this.stepDefer); this.stepDefer = null; }
+    this.at = 3;
+    el.dataset.step = '3';
+    const t = $('boot-step');
+    if (t) t.textContent = '就绪';
+    this.done = true;
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    document.documentElement.classList.add('is-booted');
+    motion.flush();
+    if (reduceMotion() || getComputedStyle(el).display === 'none') { el.hidden = true; return; }
+    el.classList.add('is-done');
+    setTimeout(() => { el.hidden = true; }, 520);
+  },
+};
+
+/* ======================================================================
+   ↑↑↑ 复制结束 ↑↑↑
+   ====================================================================== */
+
+/* 原面板里 $ 是个 getElementById 的简写，这里保留同名实现 */
+function $(id) { return document.getElementById(id); }
+
+/* 原面板的 motion 接口层（逐字复制） */
+const motion = {
+  queue: [],
+  ready() { return boot.done; },
+  whenReady(fn) {
+    if (this.ready()) { fn(); return; }
+    this.queue.push(fn);
+  },
+  play(fn) {
+    if (reduceMotion()) return;
+    this.whenReady(fn);
+  },
+  flush() {
+    const q = this.queue.splice(0);
+    for (const fn of q) {
+      try { fn(); } catch { /* 单个动效失败不阻断其它 */ }
+    }
+  },
+};
+
+/* ======================================================================
+   以下是本页专用的启动驱动 + 诊断，不属于原面板
+   ====================================================================== */
+const logEl = $('log');
+const log = (s) => { logEl.textContent += Math.round(performance.now()) + 'ms  ' + s + '\n'; };
+
+function startBoot() {
+  // 复位：支持「重播」
+  const el = $('boot');
+  el.hidden = false;
+  el.classList.remove('is-done');
+  el.dataset.step = '0';
+  $('boot-step').textContent = '正在连接工作台…';
+  document.documentElement.classList.remove('is-booted');
+  boot.done = false; boot.at = 0; boot.defer = null; boot.stepDefer = null;
+  if (boot.timer) clearTimeout(boot.timer);
+
+  boot.el = el;
+  boot.t0 = performance.now();
+  log('启动开始');
+
+  // 模拟真实启动链：先点亮步骤 1，随后步骤 2，数据到位后请求放行
+  boot.step(1, '正在连接工作台…');
+  setTimeout(() => { log('步骤 2 请求'); boot.step(2, '已连接，整理看板…'); }, 300);
+  // 模拟接口 25ms 就返回（真实环境全部 <100ms）
+  setTimeout(() => { log('数据到位 → 请求放行 finish()'); boot.finish(); }, 325);
+
+  boot.timer = setTimeout(() => boot.finish(), BOOT_HARD_CAP);
+
+  // ?hold=1：把遮罩定在「就绪」态不退出，方便截图和逐帧观察。
+  // 仅本诊断页提供，原面板没有这个开关。
+  // 做法：包装 finish()，只点亮第三颗点、永不真正退场。
+  // （不能在事后改 boot.done —— finish() 里的 520ms 隐藏定时器已经排上了。）
+  if (location.search.includes('hold')) {
+    log('已启用 ?hold —— 遮罩会停在「就绪」不退出');
+    if (boot.timer) { clearTimeout(boot.timer); boot.timer = null; }
+    boot.finish = function () {
+      if (this.done) return;
+      this.at = 3;
+      this.el.dataset.step = '3';
+      const t = $('boot-step');
+      if (t) t.textContent = '就绪（?hold 定住）';
+      this.done = true;
+      document.documentElement.classList.add('is-booted');
+      this.el.style.animation = 'none';   // 关掉 CSS 兜底，否则 3.6s 后仍会消失
+      this.el.style.opacity = '1';
+      this.el.style.visibility = 'visible';
+      this.el.hidden = false;
+      log('遮罩已定住（finish 已被 ?hold 接管）');
+    };
+  }
+
+  // 诊断：按时刻采样遮罩真实可见状态
+  for (const t of [200, 700, 1200, 1700, 2200, 2800, 3400]) {
+    setTimeout(() => {
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      log('采样@' + t + 'ms  display=' + cs.display + ' opacity=' + cs.opacity +
+          ' vis=' + cs.visibility + ' hidden=' + el.hidden +
+          ' step=' + (el.dataset.step || '-') + ' 尺寸=' + Math.round(r.width) + 'x' + Math.round(r.height));
+    }, t);
+  }
+  setTimeout(renderDiag, 3600);
+}
+
+function renderDiag() {
+  const el = $('boot');
+  const cs = getComputedStyle(el);
+  const rows = [];
+  const add = (k, v, cls) => rows.push('<tr><td>' + k + '</td><td class="' + (cls || '') + '">' + v + '</td></tr>');
+
+  add('浏览器 UA', navigator.userAgent);
+  add('视口', window.innerWidth + ' × ' + window.innerHeight);
+  add('系统减动效 prefers-reduced-motion',
+      reduceMotion() ? 'reduce（已开启）→ 遮罩会被直接隐藏' : 'no-preference（未开启）',
+      reduceMotion() ? 'bad' : 'ok');
+  add('#boot computed display', cs.display, cs.display === 'none' ? 'bad' : 'ok');
+  add('#boot hidden 属性', String(el.hidden), el.hidden ? 'warn' : 'ok');
+  add('#boot data-step', el.dataset.step || '(未设置)');
+  add('boot.done', String(boot.done), boot.done ? 'ok' : 'bad');
+  add('html.is-booted', document.documentElement.classList.contains('is-booted') ? '是' : '否',
+      document.documentElement.classList.contains('is-booted') ? 'ok' : 'bad');
+  add('BOOT_MIN_STAY / HARD_CAP', BOOT_MIN_STAY + 'ms / ' + BOOT_HARD_CAP + 'ms');
+  add('CSS 兜底 boot-failsafe', '3600ms（86% 处开始淡出 ≈ 3096ms）');
+  add('动画能否运行', (typeof CSS !== 'undefined' && CSS.supports && CSS.supports('animation', 'a 1s')) ? '支持' : '不支持', 'ok');
+  add('color-mix 支持', CSS.supports('color', 'color-mix(in srgb, red 10%, blue)') ? '支持' : '不支持',
+      CSS.supports('color', 'color-mix(in srgb, red 10%, blue)') ? 'ok' : 'warn');
+
+  // 结论行：让排查的人一眼知道该往哪查
+  let verdict, vcls;
+  if (reduceMotion()) {
+    verdict = '系统开了「减少动态效果」，遮罩被有意隐藏 —— 这是预期行为，不是 bug。' +
+              '关闭方式：Windows 设置 → 辅助功能 → 视觉效果 → 关闭「动画效果」。';
+    vcls = 'bad';
+  } else if (cs.display === 'none') {
+    verdict = '遮罩被 CSS 设为 display:none —— 检查是否有 data-theme=contrast/terminal 或 motion-lite。';
+    vcls = 'bad';
+  } else {
+    verdict = '环境正常，遮罩应当可见。请点上方「重播启动动效」再看一次；' +
+              '如果仍看不到，问题在浏览器窗口本身（被遮挡/最小化/多显示器），不在代码。';
+    vcls = 'ok';
+  }
+  rows.push('<tr><td>结论</td><td class="' + vcls + '">' + verdict + '</td></tr>');
+
+  $('diag-table').innerHTML = rows.join('');
+}
+
+$('replay').addEventListener('click', () => { logEl.textContent = ''; startBoot(); });
+startBoot();
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+{
+  "_status": "calibrated",
+  "_calibratedAt": "2026-12-07T12:50:00+08:00",
+  "_target": "DeepSeek Harness（Electron / dsh-app://app/，实测于 127.0.0.1:9224）",
+  "_why": "WorkBuddy 积分耗尽后，改由 DSH 承担设计方案与代码审查。DSH 无 CLI，只能走 CDP 驱界面，复用 WorkBuddyDriver。",
+  "_howCalibrated": [
+    "启动：D:\\应用\\deepseek\\DeepSeek Harness.exe --remote-debugging-port=9224",
+    "探测：node scripts/probe-ui.mjs --port 9224 --out probe-dsh-20261207.json --shot probe-dsh-20261207.png",
+    "复核：probe-dsh-20261207.json 里 composer / 发送消息 / 新建会话 三个锚点均可见"
+  ],
+  "_evidence": {
+    "composer": "整页可见 contenteditable 只有 1 个；但新会话首页 aria-label 是「描述你想要构建的内容…」，旧会话是「发消息或创建任务…」，所以不能绑 aria-label，改用 div[contenteditable=\"true\"]",
+    "sendButton": "输入区右侧 button[aria-label=\"发送消息\"]，34x34，可见",
+    "newTask": "侧栏 button[aria-label=\"新建会话\"]，256x24；另有一个带文字「新会话 Ctrl + N」的同名按钮，优先用 aria-label 精确匹配",
+    "stop": "运行中预期为 aria-label=停止；若版本改为「停止生成」，需重探后改这一项",
+    "markers": "完成后页面出现「已完成，用时 N秒」；运行中以「停止」按钮和「正在生成/思考中」为线索",
+    "accessMode": "新会话默认「工作区内修改」；写入会话目录前需在 DSH 里切到「完全权限」（会弹二次确认，需人工点「我已了解风险，并愿意继续」）。这是当前接入的前置，不是 driver 自动改的设置。",
+    "verified": "2026-12-07 12:52 真实派单 20261207045240022-workbench 验收通过（101 字节，含 DSH_SEAT_OK）"
+  },
+  "endpoint": "http://127.0.0.1:9224",
+  "target": {
+    "type": "page",
+    "urlIncludes": ["dsh-app://app/"],
+    "urlExcludes": []
+  },
+  "ui": {
+    "composer": "div[contenteditable=\"true\"]",
+    "sendKey": "Enter",
+    "sendButton": { "ariaLabel": "发送消息" },
+    "newTaskButton": { "ariaLabel": "新建会话" },
+    "stopButton": { "ariaLabel": "停止" },
+    "alwaysNewTask": true
+  },
+  "markers": {
+    "working": ["正在生成", "思考中", "正在执行", "生成中", "停止生成"],
+    "done": ["已完成"]
+  },
+  "timing": {
+    "afterClickMs": 1000,
+    "afterInsertMs": 500,
+    "afterSendMs": 3000,
+    "pollIntervalMs": 3000,
+    "hardTimeoutMs": 900000
+  }
+}

@@ -1,0 +1,1504 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V2 编队中心 · Agent Collab</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b23; --panel2: #1c232e; --line: #2a3441;
+    --text: #e6edf3; --muted: #8d99a8; --accent: #4da3ff; --ok: #3fb950;
+    --warn: #d29922; --err: #f85149; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .hidden { display: none !important; }
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 18px; background: rgba(14,17,22,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 700; font-size: 16px; letter-spacing: .3px; }
+  .brand span { color: var(--accent); }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  nav button { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 6px 12px; border-radius: 8px; }
+  nav button:hover { color: var(--text); background: var(--panel2); }
+  nav button.active { color: var(--text); background: var(--panel2); border-color: var(--line); }
+  #health { margin-left: auto; font-size: 12px; color: var(--muted); }
+  main { padding: 16px 18px 120px; max-width: 1500px; margin: 0 auto; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; letter-spacing: .4px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1 1 auto; min-width: 120px; }
+  .btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; color: var(--text); }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: #1d4e89; border-color: #2f6fb8; }
+  .btn.primary:hover { background: #2460a6; }
+  .btn.danger:hover { border-color: var(--err); color: var(--err); }
+  .btn.small { padding: 3px 8px; font-size: 12px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.ok { color: var(--ok); border-color: rgba(63,185,80,.4); }
+  .badge.warn { color: var(--warn); border-color: rgba(210,153,34,.4); }
+  .badge.err { color: var(--err); border-color: rgba(248,81,73,.4); }
+  .badge.accent { color: var(--accent); border-color: rgba(77,163,255,.4); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chip { font-size: 11px; padding: 1px 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  input[type=text], input[type=search], select, textarea { background: #0f141b; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; width: 100%; }
+  textarea { resize: vertical; min-height: 58px; }
+  label.fld { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  .editor-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr) 330px; gap: 12px; align-items: start; margin-top: 12px; }
+  @media (max-width: 1100px) { .editor-grid { grid-template-columns: 1fr; } }
+  .col-box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+  .member-item { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); margin-bottom: 7px; cursor: grab; }
+  .member-item:hover { border-color: var(--accent); }
+  .member-item .dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); } .dot.off { background: #5b6572; }
+  .member-item .nm { font-weight: 600; }
+  .slot-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel2); margin-bottom: 10px; transition: border-color .15s, box-shadow .15s; }
+  .slot-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(77,163,255,.18); }
+  .slot-card.dragover { border-color: var(--ok); border-style: dashed; }
+  .slot-card.captain { border-left: 4px solid var(--warn); }
+  .slot-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .slot-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 8px; }
+  .actions-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 18px; background: rgba(14,17,22,.96); border-top: 1px solid var(--line); }
+  .kv-list { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+  .kv-list li { margin: 2px 0; }
+  .val-box { margin-top: 10px; border-radius: 8px; padding: 8px 10px; font-size: 13px; border: 1px solid var(--line); background: var(--panel); }
+  .val-box.ok { border-color: rgba(63,185,80,.4); }
+  .val-box.err { border-color: rgba(248,81,73,.4); }
+  .val-line { display: flex; gap: 6px; align-items: baseline; margin: 3px 0; }
+  .val-line .tag { flex: 0 0 auto; font-size: 11px; padding: 0 5px; border-radius: 4px; }
+  .tag.e { background: rgba(248,81,73,.18); color: var(--err); }
+  .tag.w { background: rgba(210,153,34,.18); color: var(--warn); }
+  #toast { position: fixed; right: 18px; bottom: 70px; z-index: 40; display: flex; flex-direction: column; gap: 6px; }
+  #toast div { background: var(--panel2); border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; max-width: 360px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  #toast div.err { border-color: var(--err); }
+  .sec-gap { margin-top: 16px; }
+  .snap-card { cursor: pointer; }
+  .snap-card:hover { border-color: var(--accent); }
+
+   { cursor: grab; user-select: none; color: var(--muted); font-size: 14px; padding: 0 3px; }
+  .drag-handle:active { cursor: grabbing; }
+  .slot-card.dragover { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(88,166,255,.35) inset; }
+  .slot-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .slot-order { display: inline-flex; gap: 2px; }
+  .slot-perms { margin-top: 6px; }
+  .perm-chip { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: rgba(63,185,80,.12); border: 1px solid rgba(63,185,80,.3); color: var(--ok); }
+  .perm-chip.off { background: transparent; border-color: var(--line); color: var(--muted); }
+  .perm-warn { color: var(--warn); font-size: 12px; margin-top: 6px; }
+  .recommend-box { margin-top: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 12px 14px; }
+  .rec-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .rec-slot { border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 8px; }
+  .rec-slot:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  .rec-cand { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 6px; background: var(--panel2); }
+  .rec-reasons { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+  .rec-excluded { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .perm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px; width: 100%; }
+  .perm-opt { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); font-size: 12px; }
+  .perm-opt small { display: block; color: var(--muted); margin-top: 2px; font-size: 11px; line-height: 1.35; }
+  .cap-picks { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+  .cap-pick { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 1px 8px; font-size: 11px; }
+  .cap-pick.on { color: var(--text); border-color: var(--accent); }
+
+  </style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">V2 <span>编队中心</span></div>
+  <nav id="nav">
+    <button data-view="center" class="active">编队中心</button>
+    <button data-view="members">成员仓库</button>
+    <button data-view="roles">职位管理</button>
+    <button data-view="task">任务编队</button>
+    <button data-view="dynamic">动态协作</button>
+    <button data-view="records">编队记录</button>
+  </nav>
+  <span id="health">加载中…</span>
+</header>
+
+<main>
+  <!-- 编队中心 -->
+  <section id="view-center" class="view">
+    <div id="center-list">
+      <div class="row" style="margin-bottom:12px">
+        <h2 style="margin:0">编队（长期模板与草稿）</h2>
+        <span class="muted small">模板可反复用于不同任务；修改模板不会影响已创建单次任务配置</span>
+        <span class="grow"></span>
+        <button class="btn primary" onclick="newTeam()">＋ 新建编队</button>
+      </div>
+      <div id="team-cards" class="grid-cards"></div>
+    </div>
+
+    <div id="center-editor" class="hidden">
+      <div class="row">
+        <button class="btn small" onclick="backToList()">← 返回列表</button>
+        <h2 id="editor-title" style="margin:0">编辑编队</h2>
+        <span id="editor-version" class="badge"></span>
+        <span id="editor-status" class="badge"></span>
+        <span id="editor-origin" class="badge accent hidden">智能草稿</span>
+        <span id="editor-dirty" class="badge warn hidden">● 有未保存修改</span>
+      </div>
+      <div class="row sec-gap">
+        <div class="grow"><label class="fld">编队名称</label><input type="text" id="ed-name" placeholder="例如：开发队 / 调研队" oninput="onTeamMeta()"></div>
+        <div class="grow" style="flex:2 1 320px"><label class="fld">说明（可选）</label><input type="text" id="ed-desc" placeholder="这个编队适合什么任务" oninput="onTeamMeta()"></div>
+        <label class="small muted" style="margin-top:18px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="ed-multi" onchange="onTeamMeta()"> 允许同一成员兼任多个职位槽</label>
+      </div>
+
+      <div class="row sec-gap" id="smart-toolbar">
+        <label class="small muted" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="ed-smart" checked onchange="setSmartEnabled(this.checked)"> 启用智能配队推荐</label>
+        <button class="btn" id="btn-recommend" onclick="requestRecommendations()">✨ 生成配队推荐</button>
+        <span id="recommend-hint" class="muted small">只生成候选与理由；接受后才填入草稿，不自动覆盖、不自动派发</span>
+      </div>
+      <div id="editor-recommend" class="recommend-box hidden"></div>
+
+      <div class="editor-grid">
+        <aside class="col-box">
+          <h3>成员仓库（拖到中间职位槽，或在下拉里选）</h3>
+          <input type="search" id="member-search" placeholder="搜索成员 / 能力…" oninput="renderEditorMembers()">
+          <div id="editor-members" class="sec-gap"></div>
+        </aside>
+
+        <section class="col-box">
+          <h3>编队区（职位槽 · 不限制人数）</h3>
+          <div id="editor-slots"></div>
+          <div class="row sec-gap">
+            <select id="add-role-select" class="grow"></select>
+            <button class="btn" onclick="addSlot()">＋ 添加职位槽</button>
+          </div>
+          <div id="editor-validation"></div>
+        </section>
+
+        <aside class="col-box">
+          <h3>职位详情 / 调用条件</h3>
+          <div id="role-detail" class="muted small">点选左侧编队区里的某个职位槽，查看该职位职责、权限与调用条件。</div>
+        </aside>
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn" onclick="saveTeam('draft')">保存草稿</button>
+        <button class="btn primary" onclick="saveTeam('template')">保存为长期模板</button>
+        <button class="btn" onclick="testTeam()">测试编队</button>
+        <button class="btn" onclick="cloneCurrentTeam()">复制编队</button>
+        <button class="btn" onclick="useForTask()">用于单次任务 →</button>
+        <span class="grow"></span>
+        <button class="btn danger" onclick="deleteCurrentTeam()">删除编队</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 成员仓库 -->
+  <section id="view-members" class="view hidden">
+    <div class="row" style="margin-bottom:12px">
+      <h2 style="margin:0">成员仓库</h2>
+      <span class="muted small">各成员定位不同，能力不要求相同；状态为现探活结果</span>
+      <span class="grow"></span>
+      <button class="btn" onclick="loadMembers(true)">重新探活</button>
+    </div>
+    <div id="members-cards" class="grid-cards"></div>
+  </section>
+
+  <!-- 职位管理 -->
+  <section id="view-roles" class="view hidden">
+    <div class="row" style="margin-bottom:12px">
+      <h2 style="margin:0">职位管理</h2>
+      <span class="muted small">11 个系统预设职位不可覆盖/删除，可新建自定义职位</span>
+      <span class="grow"></span>
+      <button class="btn primary" onclick="newRole()">＋ 新建自定义职位</button>
+    </div>
+    <div id="role-form" class="card hidden" style="margin-bottom:12px">
+      <h3 id="role-form-title">新建自定义职位</h3>
+      <div class="row">
+        <div class="grow"><label class="fld">职位 id（小写字母/数字/-，不可与预设重复）</label><input type="text" id="rf-id"></div>
+        <div class="grow"><label class="fld">名称</label><input type="text" id="rf-name"></div>
+      </div>
+      <label class="fld">一句话描述</label><input type="text" id="rf-desc">
+      <label class="fld">职责（必填）</label><textarea id="rf-resp"></textarea>
+      <label class="fld">什么时候用（必填）</label><textarea id="rf-when"></textarea>
+      <label class="fld">什么时候不用</label><textarea id="rf-notwhen"></textarea>
+      <div class="row">
+        <div class="grow"><label class="fld">必需能力（可点下方规范能力，或逗号分隔自定义 tag）</label><input type="text" id="rf-caps" placeholder="analysis, file-read"><div id="rf-cap-picks" class="cap-picks"></div></div>
+        <div class="grow"><label class="fld">禁止行为（逗号分隔）</label><input type="text" id="rf-forbid"></div>
+      </div>
+      <div class="sec-gap" id="rf-perms"></div>
+      <div id="rf-perm-hint" class="small muted" style="margin-top:6px"></div>
+      <div class="row sec-gap">
+        <button class="btn primary" onclick="saveRole()">保存职位</button>
+        <button class="btn" onclick="document.getElementById('role-form').classList.add('hidden')">取消</button>
+      </div>
+    </div>
+    <div id="roles-cards" class="grid-cards"></div>
+  </section>
+
+  <!-- 任务编队 -->
+  <section id="view-task" class="view hidden">
+    <h2>任务编队（单次任务配置）</h2>
+    <div class="card">
+      <div class="row">
+        <div class="grow"><label class="fld">会话 / 任务 ID（字母数字中文 _ -）</label><input type="text" id="task-session" placeholder="例如 task-20261217-01"></div>
+        <div class="grow"><label class="fld">选择编队模板</label><select id="task-team"></select></div>
+        <div class="grow"><label class="fld">本次说明（可选）</label><input type="text" id="task-label" placeholder="例如：首次生成 / 换人调整"></div>
+        <button class="btn primary" style="margin-top:24px" onclick="createSnapshotFromUi()">校验并生成任务配置</button>
+      </div>
+      <p class="muted small" style="margin:10px 0 0">生成的配置是当前编队 + 当前职位/成员状态的独立副本，存到会话的 formation.json；之后改模板不会影响它。再次生成会产生新修订并保留历史。</p>
+      <div id="task-result"></div>
+    </div>
+  </section>
+
+  <!-- 动态协作（V2.3） -->
+  <section id="view-dynamic" class="view hidden">
+    <div class="row" style="margin-bottom:12px">
+      <h2 style="margin:0">动态协作（V2.3 自主求助与临时编队）</h2>
+      <span id="dyn-flag" class="badge">读取中…</span>
+      <span class="muted small">只显示后端真实状态；功能开关默认关闭</span>
+      <span class="grow"></span>
+      <button class="btn" onclick="loadDynamic(true)">刷新</button>
+    </div>
+    <div id="dyn-disabled" class="card hidden"></div>
+    <div id="dyn-main" class="hidden">
+      <div class="card">
+        <h3>自动求助策略设置</h3>
+        <div class="row">
+          <label class="small muted" style="margin-top:18px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="dyn-auto"> 按风险等级自动接受邀请</label>
+          <div class="grow"><label class="fld">允许自动接受的风险等级（逗号：low,medium,high）</label><input type="text" id="dyn-auto-levels"></div>
+          <div class="grow"><label class="fld">禁止协作的风险等级（逗号：low,medium,high）</label><input type="text" id="dyn-forbid-levels"></div>
+        </div>
+        <div class="row">
+          <div class="grow"><label class="fld">单次求助最多协作者</label><input type="number" id="dyn-max-req" min="1" max="5"></div>
+          <div class="grow"><label class="fld">单父任务最多协作者</label><input type="number" id="dyn-max-parent" min="1" max="10"></div>
+          <div class="grow"><label class="fld">单父任务最多招募次数</label><input type="number" id="dyn-max-recruit" min="1" max="10"></div>
+          <div class="grow"><label class="fld">最大协作深度</label><input type="number" id="dyn-depth" min="1" max="3"></div>
+          <div class="grow"><label class="fld">预算上限</label><input type="number" id="dyn-budget" min="1" max="100"></div>
+          <div class="grow"><label class="fld">邀请有效期（毫秒）</label><input type="number" id="dyn-inv-ttl" min="1000"></div>
+          <button class="btn primary" style="margin-top:22px" onclick="dynSaveSettings()">保存策略</button>
+        </div>
+        <p class="muted small" style="margin:8px 0 0">功能开关只由 config/v23.json 的 enabled 控制（改文件后刷新即生效）；这里不提供一键开启。</p>
+      </div>
+      <div class="card sec-gap">
+        <h3>发起自主求助</h3>
+        <div class="row">
+          <div class="grow"><label class="fld">父任务 ID</label><input type="text" id="dyn-parent"></div>
+          <div class="grow"><label class="fld">求助方成员 ID</label><input type="text" id="dyn-requester" placeholder="例如 qwenwork-ui"></div>
+          <div class="grow"><label class="fld">原因</label><select id="dyn-reason"><option>MISSING_CAPABILITY</option><option>MISSING_TOOL</option><option>NEED_REVIEW</option><option>TASK_COMPLEXITY</option><option>MEMBER_UNAVAILABLE</option></select></div>
+          <div class="grow"><label class="fld">必需能力（逗号）</label><input type="text" id="dyn-caps" placeholder="analysis, file-write"></div>
+          <div class="grow"><label class="fld">工具权限（逗号）</label><input type="text" id="dyn-tools" placeholder="file-write"></div>
+        </div>
+        <label class="fld">任务说明</label><input type="text" id="dyn-desc">
+        <label class="fld">期望产出</label><input type="text" id="dyn-exp">
+        <div class="row sec-gap"><button class="btn primary" onclick="dynRequestHelp()">发起求助</button><span id="dyn-msg" class="muted small"></span></div>
+      </div>
+      <h3 class="sec-gap">求助请求与邀请</h3>
+      <div id="dyn-requests"></div>
+      <h3 class="sec-gap">临时动态编队</h3>
+      <div id="dyn-formations"></div>
+      <h3 class="sec-gap">动态子任务</h3>
+      <div id="dyn-subtasks"></div>
+      <h3 class="sec-gap">最近审计事件</h3>
+      <div id="dyn-audit" class="small muted"></div>
+    </div>
+  </section>
+
+  <!-- 编队记录 -->
+  <section id="view-records" class="view hidden">
+    <div class="row" style="margin-bottom:12px">
+      <h2 style="margin:0">编队记录</h2>
+      <span class="grow"></span>
+      <button class="btn" onclick="loadRecords(true)">刷新</button>
+    </div>
+    <div id="records-list" class="grid-cards"></div>
+    <div id="record-detail" class="card sec-gap hidden"></div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const S = {
+  roles: [], agents: [], teams: [], snapshots: [],
+  rolesMeta: {
+    capabilities: ['analysis', 'planning', 'file-read', 'file-write', 'local-exec', 'code-review', 'testing', 'document-writing'],
+    permissionKeys: ['canWriteFiles', 'canRunCommands', 'canCallAgents', 'canReviewOthers', 'canApprove', 'hasVeto'],
+    permissionLabels: {
+      canWriteFiles: '可写文件', canRunCommands: '可执行命令', canCallAgents: '可调用成员',
+      canReviewOthers: '可审查他人', canApprove: '可审批', hasVeto: '有否决权',
+    },
+    permissionDescriptions: {
+      canWriteFiles: '允许修改/产出文件', canRunCommands: '允许执行本地命令', canCallAgents: '允许继续调用成员或发起求助',
+      canReviewOthers: '允许审查/验收他人产物', canApprove: '允许通过审批闸门', hasVeto: '允许否决交付结论',
+    },
+  },
+  view: 'center',
+  editing: null,       // 当前编辑的编队副本
+  selectedSlotId: null,
+  editingRoleId: null,
+  dirty: false,           // 未保存标记（切换视图必须保留）
+  smartEnabled: true,     // 智能推荐独立开关，关闭后手动配队完全可用
+  recommendation: null,
+  recommendBusy: false,
+};
+
+const PERM_KEYS = ['canWriteFiles', 'canRunCommands', 'canCallAgents', 'canReviewOthers', 'canApprove', 'hasVeto'];
+const CAP_OPTIONS = ['analysis', 'planning', 'file-read', 'file-write', 'local-exec', 'code-review', 'testing', 'document-writing'];
+function permKeys() { return (S.rolesMeta && S.rolesMeta.permissionKeys) || PERM_KEYS; }
+function permLabel(k) { return (S.rolesMeta && S.rolesMeta.permissionLabels && S.rolesMeta.permissionLabels[k]) || k; }
+function permDesc(k) { return (S.rolesMeta && S.rolesMeta.permissionDescriptions && S.rolesMeta.permissionDescriptions[k]) || ''; }
+function capOptions() { return (S.rolesMeta && S.rolesMeta.capabilities) || CAP_OPTIONS; }
+function applyRolesMeta(meta) {
+  if (!meta || typeof meta !== 'object') return;
+  S.rolesMeta = {
+    capabilities: Array.isArray(meta.capabilities) ? meta.capabilities : CAP_OPTIONS,
+    permissionKeys: Array.isArray(meta.permissionKeys) ? meta.permissionKeys : PERM_KEYS,
+    permissionLabels: { ...(S.rolesMeta.permissionLabels || {}), ...(meta.permissionLabels || {}) },
+    permissionDescriptions: { ...(S.rolesMeta.permissionDescriptions || {}), ...(meta.permissionDescriptions || {}) },
+  };
+}
+
+function esc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function toast(msg, isErr) {
+  const box = document.getElementById('toast');
+  const el = document.createElement('div');
+  if (isErr) el.className = 'err';
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), isErr ? 5200 : 2600);
+}
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) { opts.headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const res = await fetch(path, opts);
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* ignore */ }
+  if (!res.ok) {
+    const err = new Error((data && (data.error || data.message)) || ('HTTP ' + res.status));
+    err.status = res.status; err.data = data;
+    throw err;
+  }
+  return data;
+}
+const STATUS_META = {
+  connected: ['在线', 'ok', 'ok'], available: ['可用', 'ok', 'ok'], busy: ['忙碌', 'warn', 'warn'],
+  offline: ['离线', 'off', 'err'], error: ['连接异常', 'err', 'err'], disabled: ['已禁用', 'off', 'off'],
+};
+function statusBadgeClass(status) {
+  if (status === 'connected' || status === 'available') return 'ok';
+  if (status === 'busy') return 'warn';
+  if (status === 'error' || status === 'offline') return 'err';
+  return '';
+}
+function agentById(id) { return S.agents.find((a) => a.id === id) || null; }
+function roleById(id) { return S.roles.find((r) => r.id === id) || null; }
+function capChips(caps, max) {
+  const entries = Object.entries(caps || {}).sort((a, b) => Number(b[1]) - Number(a[1]));
+  const shown = entries.slice(0, max || 6);
+  return shown.map(([k, v]) => `<span class="chip">${esc(k)} ${Number(v).toFixed(2)}</span>`).join('')
+    + (entries.length > shown.length ? `<span class="chip">+${entries.length - shown.length}</span>` : '');
+}
+
+/* ---------------- 加载 ---------------- */
+async function loadCore() {
+  try {
+    const [ag, rl, tm] = await Promise.all([
+      api('GET', '/api/formation/agents'),
+      api('GET', '/api/formation/roles'),
+      api('GET', '/api/formation/teams'),
+    ]);
+    S.agents = ag.agents || [];
+    S.roles = rl.roles || [];
+    applyRolesMeta(rl.meta);
+    S.teams = tm.teams || [];
+    document.getElementById('health').textContent = '成员 ' + S.agents.length + ' · 职位 ' + S.roles.length + ' · 编队 ' + S.teams.length + ' · 探活 ' + (ag.probedAt || '').slice(11, 19);
+  } catch (e) {
+    document.getElementById('health').textContent = '加载失败：' + e.message;
+    toast('加载失败：' + e.message, true);
+  }
+}
+
+/* ---------------- 导航 ---------------- */
+document.querySelectorAll('#nav button').forEach((btn) => btn.addEventListener('click', () => switchView(btn.dataset.view)));
+async function switchView(view) {
+  S.view = view;
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
+  document.getElementById('view-' + view).classList.remove('hidden');
+  document.querySelector('.actions-bar').style.display = (view === 'center' && S.editing) ? 'flex' : 'none';
+  if (view === 'center') { await loadCore(); renderTeamList(); if (S.editing) renderEditor(); }
+  if (view === 'members') await loadMembers(false);
+  if (view === 'roles') await loadRoles();
+  if (view === 'task') await loadTaskView();
+  if (view === 'dynamic') await loadDynamic(false);
+  if (view === 'records') await loadRecords(false);
+}
+
+/* ---------------- 编队列表 ---------------- */
+function renderTeamList() {
+  const box = document.getElementById('team-cards');
+  if (!S.teams.length) {
+    box.innerHTML = '<div class="card muted">还没有编队。点右上角「新建编队」，从左侧成员仓库拖人进职位槽即可组队，保存为草稿或长期模板。</div>';
+    return;
+  }
+  box.innerHTML = S.teams.map((t) => {
+    const slots = (t.slots || []).map((s) => {
+      const r = roleById(s.roleId);
+      const a = s.memberId ? agentById(s.memberId) : null;
+      const badge = s.memberId && a ? `<span class="badge ${a.status === 'connected' || a.status === 'busy' ? 'ok' : 'err'}">${esc(a.name)}${agentStatusShort(a)}</span>` : '<span class="badge">空槽</span>';
+      return `<span class="badge ${s.isCaptain ? 'warn' : ''}">${s.isCaptain ? '★ ' : ''}${esc(r ? r.name : s.roleId)} · ${badge.replace(/^<span class="badge[^>]*">|<\/span>$/g, '')}</span>`;
+    }).join(' ');
+    return `<div class="card">
+      <div class="row"><strong>${esc(t.name)}</strong>
+        <span class="badge ${t.status === 'template' ? 'accent' : ''}">${t.status === 'template' ? '长期模板' : '草稿'}</span>
+        ${t.origin === 'smart' ? '<span class="badge accent" title="由智能推荐填入的可编辑草稿，仍走同一 Team 模型与保存 API">智能草稿</span>' : ''}
+        <span class="badge">v${esc(t.version)}</span></div>
+      <div class="muted small" style="margin:6px 0">${esc(t.description || '（无说明）')}</div>
+      <div class="chips">${slots || '<span class="muted small">暂无职位槽</span>'}</div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn small primary" onclick="openEditor('${esc(t.id)}')">编辑</button>
+        <button class="btn small" onclick="cloneTeam('${esc(t.id)}')">复制</button>
+        <button class="btn small" onclick="useTeamForTask('${esc(t.id)}')">用于任务</button>
+        <button class="btn small danger" onclick="deleteTeam('${esc(t.id)}')">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function agentStatusShort(a) {
+  if (a.status === 'connected' || a.status === 'available') return '';
+  return '·' + (a.statusLabel || a.status);
+}
+
+/* ---------------- 编辑器 ---------------- */
+function markDirty() {
+  if (!S.editing) return;
+  S.dirty = true;
+  renderEditorHeader();
+}
+function renderEditorHeader() {
+  const e = S.editing;
+  if (!e) return;
+  document.getElementById('editor-title').textContent = e._isNew ? '新建编队' : ('编辑编队：' + (e.name || e.id));
+  document.getElementById('editor-version').textContent = e._isNew ? '未保存' : 'v' + e.version;
+  const st = document.getElementById('editor-status');
+  st.textContent = e.status === 'template' ? '长期模板' : '草稿';
+  st.className = 'badge ' + (e.status === 'template' ? 'accent' : '');
+  const originEl = document.getElementById('editor-origin');
+  const smartOrigin = e.origin === 'smart';
+  originEl.classList.toggle('hidden', !smartOrigin);
+  originEl.title = '由智能推荐填入的可编辑草稿（仍走同一保存 API）';
+  const dirtyEl = document.getElementById('editor-dirty');
+  dirtyEl.classList.toggle('hidden', !S.dirty);
+  dirtyEl.setAttribute('aria-hidden', String(!S.dirty));
+}
+function invalidateRecommendations() {
+  if (!S.recommendation) return;
+  S.recommendation = null;
+  renderRecommendations();
+}
+function newTeam() {
+  S.editing = {
+    id: '', name: '', description: '', status: 'draft', origin: 'manual', version: 0,
+    rules: { allowMultiPosition: false },
+    slots: [{ slotId: 'slot-captain', roleId: 'captain', memberId: null, isCaptain: true, title: null }],
+  };
+  S.selectedSlotId = 'slot-captain';
+  S.editing._isNew = true;
+  S.dirty = true;
+  S.recommendation = null;
+  enterEditor();
+}
+function openEditor(id) {
+  const t = S.teams.find((x) => x.id === id);
+  if (!t) { toast('编队不存在：' + id, true); return; }
+  S.editing = JSON.parse(JSON.stringify(t));
+  S.editing._isNew = false;
+  if (!S.editing.origin) S.editing.origin = 'manual';
+  S.selectedSlotId = (t.slots && t.slots[0] && t.slots[0].slotId) || null;
+  S.dirty = false;
+  S.recommendation = null;
+  enterEditor();
+}
+function enterEditor() {
+  document.getElementById('center-list').classList.add('hidden');
+  document.getElementById('center-editor').classList.remove('hidden');
+  document.querySelector('.actions-bar').style.display = 'flex';
+  const vbox = document.getElementById('editor-validation');
+  if (vbox) vbox.innerHTML = ''; // 切换/新建编队时清掉上一条编队的校验结果，避免误导
+  renderEditor();
+}
+function backToList() {
+  S.editing = null;
+  S.dirty = false;
+  S.recommendation = null;
+  document.getElementById('center-editor').classList.add('hidden');
+  document.getElementById('center-list').classList.remove('hidden');
+  document.querySelector('.actions-bar').style.display = 'none';
+  renderTeamList();
+}
+function syncTeamMeta() {
+  if (!S.editing) return;
+  const nameEl = document.getElementById('ed-name');
+  const descEl = document.getElementById('ed-desc');
+  const multiEl = document.getElementById('ed-multi');
+  if (nameEl) S.editing.name = nameEl.value;
+  if (descEl) S.editing.description = descEl.value;
+  if (multiEl) S.editing.rules = { allowMultiPosition: multiEl.checked };
+}
+function onTeamMeta() {
+  if (!S.editing) return;
+  syncTeamMeta();
+  markDirty();
+  renderEditorHeader();
+}
+function renderEditor() {
+  if (!S.editing) return;
+  const e = S.editing;
+  document.getElementById('ed-name').value = e.name || '';
+  document.getElementById('ed-desc').value = e.description || '';
+  document.getElementById('ed-multi').checked = Boolean(e.rules && e.rules.allowMultiPosition);
+  renderEditorHeader();
+  renderSmartToolbar();
+  renderEditorMembers();
+  renderEditorSlots();
+  renderRoleDetail();
+  renderRecommendations();
+}
+function renderEditorMembers() {
+  const q = (document.getElementById('member-search').value || '').trim().toLowerCase();
+  const box = document.getElementById('editor-members');
+  const list = S.agents.filter((a) => {
+    if (!q) return true;
+    const hay = [a.id, a.name, a.kind, a.status, a.statusLabel, Object.keys(a.capabilities || {}).join(' ')].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+  if (!list.length) { box.innerHTML = '<div class="muted small">没有匹配的成员</div>'; return; }
+  box.innerHTML = list.map((a) => {
+    const dot = a.status === 'connected' || a.status === 'available' ? 'ok' : a.status === 'busy' ? 'warn' : a.status === 'error' ? 'err' : 'off';
+    const statusText = (STATUS_META[a.status] || [a.statusLabel || a.status])[0];
+    return `<div class="member-item" draggable="true" ondragstart="dragMember(event,'${esc(a.id)}')" title="${esc(a.healthDetail || a.statusLabel || '')}">
+      <span class="dot ${dot}"></span>
+      <div style="min-width:0">
+        <div class="nm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.name)} <span class="muted small">${esc(statusText)}</span></div>
+        <div class="chips">${capChips(a.capabilities, 4)}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+function dragMember(ev, memberId) {
+  ev.dataTransfer.setData('text/plain', 'member:' + memberId);
+  ev.dataTransfer.effectAllowed = 'copy';
+}
+function dragSlot(ev, slotId) {
+  ev.stopPropagation();
+  ev.dataTransfer.setData('text/plain', 'slot:' + slotId);
+  ev.dataTransfer.effectAllowed = 'move';
+}
+function slotPermSummaryHtml(role) {
+  if (!role) return '';
+  const perms = role.permissions || {};
+  const granted = permKeys().filter((k) => perms[k]);
+  if (!granted.length) return '<div class="chips slot-perms"><span class="perm-chip off">无特殊权限</span></div>';
+  const html = granted.map((k) => {
+    const risky = k === 'canReviewOthers' && !role.preset && (perms.canWriteFiles || perms.canRunCommands);
+    return `<span class="chip perm-chip${risky ? ' warn' : ''}" title="${esc(permDesc(k))}">${esc(permLabel(k))}</span>`;
+  }).join('');
+  return `<div class="chips slot-perms">${html}</div>`;
+}
+function renderEditorSlots() {
+  const e = S.editing;
+  const box = document.getElementById('editor-slots');
+  const addSelect = document.getElementById('add-role-select');
+  const prevAdd = addSelect ? addSelect.value : '';
+  const roleOptions = (selected) => S.roles.map((r) => `<option value="${esc(r.id)}" ${r.id === selected ? 'selected' : ''}>${esc(r.name)}${r.preset ? '' : '（自定义）'}</option>`).join('');
+  const slotCount = (e.slots || []).length;
+  box.innerHTML = (e.slots || []).map((s, idx) => {
+    const agent = s.memberId ? agentById(s.memberId) : null;
+    const role = roleById(s.roleId);
+    const memberOptions = '<option value="">— 空槽（待定） —</option>' + S.agents.map((a) => {
+      const stTxt = (STATUS_META[a.status] || [a.statusLabel || a.status])[0];
+      return `<option value="${esc(a.id)}" ${s.memberId === a.id ? 'selected' : ''}>${esc(a.name)}（${esc(stTxt)}）</option>`;
+    }).join('');
+    const offlineWarn = agent && agent.status !== 'connected' && agent.status !== 'available' && agent.status !== 'busy'
+      ? `<span class="badge err">离线：${esc(agent.healthDetail || agent.statusLabel || agent.status)}</span>` : '';
+    return `<div class="slot-card ${S.selectedSlotId === s.slotId ? 'selected' : ''} ${s.isCaptain ? 'captain' : ''}"
+        id="slot-${esc(s.slotId)}" tabindex="0" onclick="selectSlot('${esc(s.slotId)}')" onkeydown="slotKeydown(event,'${esc(s.slotId)}')"
+        ondragover="slotDragOver(event,'${esc(s.slotId)}')" ondragleave="slotDragLeave(event,'${esc(s.slotId)}')" ondrop="slotDrop(event,'${esc(s.slotId)}')">
+      <div class="slot-head">
+        <span class="drag-handle" draggable="true" title="拖拽排序：拖到槽位上/下半区即插到它前面/后面" onclick="event.stopPropagation()" ondragstart="dragSlot(event,'${esc(s.slotId)}')">⠿</span>
+        <span class="badge ${s.isCaptain ? 'warn' : ''}">${s.isCaptain ? '★ 队长' : '职位槽'}</span>
+        <select style="max-width:190px" onclick="event.stopPropagation()" onchange="changeSlotRole('${esc(s.slotId)}', this.value)">${roleOptions(s.roleId)}</select>
+        ${agent ? `<span class="badge ${statusBadgeClass(agent.status)}">${esc(agent.name)}</span>` : '<span class="badge">未指派</span>'}
+        ${offlineWarn}
+        <span class="grow"></span>
+        <span class="slot-order">
+          <button class="btn small" title="上移（Alt+↑）" aria-label="上移职位槽" onclick="event.stopPropagation(); moveSlot('${esc(s.slotId)}', -1)" ${idx === 0 ? 'disabled' : ''}>↑</button>
+          <button class="btn small" title="下移（Alt+↓）" aria-label="下移职位槽" onclick="event.stopPropagation(); moveSlot('${esc(s.slotId)}', 1)" ${idx === slotCount - 1 ? 'disabled' : ''}>↓</button>
+        </span>
+        <button class="btn small" onclick="event.stopPropagation(); makeCaptain('${esc(s.slotId)}')" ${s.isCaptain ? 'disabled' : ''}>设为队长</button>
+        <button class="btn small danger" onclick="event.stopPropagation(); removeSlot('${esc(s.slotId)}')">移除</button>
+      </div>
+      <div class="slot-body">
+        <div><label class="fld">担任成员（也可拖拽成员到此槽）</label>
+          <select onchange="setSlotMember('${esc(s.slotId)}', this.value)">${memberOptions}</select></div>
+        <div><label class="fld">自定义称呼（可选）</label>
+          <input type="text" value="${esc(s.title || '')}" placeholder="${esc(role ? role.name : '')}" oninput="setSlotTitle('${esc(s.slotId)}', this.value)"></div>
+      </div>
+      ${slotPermSummaryHtml(role)}
+    </div>`;
+  }).join('') || '<div class="muted small">还没有职位槽，从下方选择职位后点「添加职位槽」。</div>';
+  if (addSelect) {
+    addSelect.innerHTML = S.roles.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}（${esc(r.id)}）</option>`).join('');
+    if (prevAdd && S.roles.some((r) => r.id === prevAdd)) addSelect.value = prevAdd;
+  }
+}
+function selectSlot(slotId) {
+  S.selectedSlotId = slotId;
+  renderEditorSlots();
+  renderRoleDetail();
+}
+function slotById(slotId) { return (S.editing?.slots || []).find((s) => s.slotId === slotId) || null; }
+function changeSlotRole(slotId, roleId) {
+  const s = slotById(slotId); if (!s) return;
+  s.roleId = roleId;
+  markDirty(); invalidateRecommendations();
+  renderEditorSlots(); renderRoleDetail();
+}
+function setSlotMember(slotId, memberId) {
+  const s = slotById(slotId); if (!s) return;
+  s.memberId = memberId || null;
+  markDirty(); invalidateRecommendations();
+  renderEditorSlots(); renderRoleDetail();
+}
+function setSlotTitle(slotId, title) {
+  const s = slotById(slotId); if (!s) return;
+  s.title = title || null;
+  markDirty();
+}
+function moveSlot(slotId, delta) {
+  if (!S.editing) return;
+  const slots = S.editing.slots || [];
+  const from = slots.findIndex((s) => s.slotId === slotId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= slots.length) return;
+  const [moved] = slots.splice(from, 1);
+  slots.splice(to, 0, moved);
+  markDirty(); invalidateRecommendations();
+  renderEditorSlots(); renderRoleDetail();
+  requestAnimationFrame(() => { const el = document.getElementById('slot-' + slotId); if (el) el.focus(); });
+}
+function moveSlotBefore(draggedSlotId, targetSlotId, insertAfter = false) {
+  if (!S.editing || draggedSlotId === targetSlotId) return;
+  const slots = S.editing.slots || [];
+  const from = slots.findIndex((s) => s.slotId === draggedSlotId);
+  if (from < 0) return;
+  const [moved] = slots.splice(from, 1);
+  let targetIdx = slots.findIndex((s) => s.slotId === targetSlotId);
+  if (targetIdx < 0) { slots.splice(from, 0, moved); return; }
+  if (insertAfter) targetIdx += 1;
+  slots.splice(targetIdx, 0, moved);
+  markDirty(); invalidateRecommendations();
+  renderEditorSlots(); renderRoleDetail();
+}
+function slotKeydown(ev, slotId) {
+  if (!ev.altKey) return;
+  if (ev.key === 'ArrowUp') { ev.preventDefault(); moveSlot(slotId, -1); }
+  else if (ev.key === 'ArrowDown') { ev.preventDefault(); moveSlot(slotId, 1); }
+}
+function makeCaptain(slotId) {
+  if (!S.editing) return;
+  const wasDirty = S.dirty;
+  for (const s of S.editing.slots) s.isCaptain = (s.slotId === slotId);
+  markDirty(); invalidateRecommendations();
+  renderEditorSlots(); renderRoleDetail();
+  // 已有已保存编队且当前无未保存改动时保持旧行为：立即调 captain 路由生成新版本；
+  // 若当前已有未保存改动，则只改本地草稿，避免覆盖其他未保存输入（保存时一起落盘）。
+  if (!S.editing._isNew && S.editing.id && !wasDirty) {
+    api('POST', '/api/formation/teams/captain', { teamId: S.editing.id, slotId }).then((r) => {
+      S.editing = JSON.parse(JSON.stringify(r.team)); S.editing._isNew = false;
+      if (!S.editing.origin) S.editing.origin = 'manual';
+      S.dirty = false;
+      return loadCore();
+    }).then(() => { toast('队长已更换并生成新版本'); renderEditor(); })
+      .catch((e) => toast('更换队长失败：' + e.message, true));
+  } else if (!S.editing._isNew && S.editing.id) {
+    toast('已设为队长（随当前草稿一起保存）');
+  }
+}
+function removeSlot(slotId) {
+  if (!S.editing) return;
+  S.editing.slots = S.editing.slots.filter((s) => s.slotId !== slotId);
+  if (S.selectedSlotId === slotId) S.selectedSlotId = (S.editing.slots[0] && S.editing.slots[0].slotId) || null;
+  markDirty(); invalidateRecommendations();
+  renderEditorSlots(); renderRoleDetail();
+}
+function addSlot() {
+  if (!S.editing) return;
+  const roleId = document.getElementById('add-role-select').value;
+  if (!roleId) return;
+  let n = S.editing.slots.length + 1;
+  while (S.editing.slots.some((s) => s.slotId === 'slot-' + n)) n += 1;
+  const slotId = 'slot-' + n;
+  S.editing.slots.push({ slotId, roleId, memberId: null, isCaptain: false, title: null });
+  S.selectedSlotId = slotId;
+  markDirty(); invalidateRecommendations();
+  renderEditorSlots(); renderRoleDetail();
+}
+function slotDragOver(ev, slotId) {
+  ev.preventDefault();
+  const el = document.getElementById('slot-' + slotId);
+  if (el) el.classList.add('dragover');
+}
+function slotDragLeave(ev, slotId) {
+  const el = document.getElementById('slot-' + slotId);
+  if (el) el.classList.remove('dragover');
+}
+function slotDrop(ev, slotId) {
+  ev.preventDefault();
+  const el = document.getElementById('slot-' + slotId);
+  if (el) el.classList.remove('dragover');
+  const data = ev.dataTransfer.getData('text/plain') || '';
+  if (data.startsWith('slot:')) {
+    const draggedSlotId = data.slice(5);
+    // 按落点位于目标槽中线之上/之下决定插到前面还是后面，保证可以拖到末尾
+    let insertAfter = false;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      insertAfter = Number.isFinite(ev.clientY) && ev.clientY > rect.top + rect.height / 2;
+    }
+    moveSlotBefore(draggedSlotId, slotId, insertAfter);
+    toast(`已调整职位槽顺序（插到目标${insertAfter ? '之后' : '之前'}，未保存）`);
+    return;
+  }
+  if (!data.startsWith('member:')) return;
+  const memberId = data.slice(7);
+  if (!agentById(memberId)) { toast('未知成员：' + memberId, true); return; }
+  setSlotMember(slotId, memberId);
+  selectSlot(slotId);
+}
+function renderRoleDetail() {
+  const box = document.getElementById('role-detail');
+  const slot = S.selectedSlotId ? slotById(S.selectedSlotId) : null;
+  if (!slot) { box.innerHTML = '<div class="muted small">点选左侧编队区里的某个职位槽，查看该职位职责、权限与调用条件。</div>'; return; }
+  const role = roleById(slot.roleId);
+  if (!role) { box.innerHTML = '<div class="muted small">未知职位：' + esc(slot.roleId) + '</div>'; return; }
+  const perms = role.permissions || {};
+  const permHtml = permKeys().map((k) => `<span class="badge ${perms[k] ? 'ok' : ''}" title="${esc(permDesc(k))}">${perms[k] ? '✓' : '✗'} ${esc(permLabel(k))}</span>`).join(' ');
+  const permWarn = !role.preset && isRoleReviewer(role) && isRoleExecutor(role)
+    ? `<div class="perm-warn" data-code="ROLE_PERMISSION_CONFLICT">⚠ 该自定义职位同时具备执行与审查权限，分派到编队时会被校验拦截（ROLE_PERMISSION_CONFLICT，防止改名称绕过自审）；请拆分为执行、审查两个职位。</div>` : '';
+  const agent = slot.memberId ? agentById(slot.memberId) : null;
+  // 与 formation-validator 的 CAPABILITY_SYNONYMS 保持一致：同义能力可满足职位必需能力
+  const CAP_SYNONYMS = { 'file-read': ['file-write'], 'analysis': ['planning', 'doc-gen'], 'document-writing': ['doc-gen', 'writing'] };
+  const capLevel = (a, c) => Math.max(0, ...[c, ...(CAP_SYNONYMS[c] || [])].map((k) => Number(a?.capabilities?.[k] || 0)));
+  const missing = agent ? (role.requiredCapabilities || []).filter((c) => capLevel(agent, c) <= 0) : [];
+  const ov = slot.roleOverrides || {};
+  box.innerHTML = `
+    <div class="row"><strong>${esc(role.name)}</strong><span class="badge ${role.preset ? 'accent' : ''}">${role.preset ? '系统预设' : '自定义'}</span><span class="badge">${esc(role.id)}</span></div>
+    <p class="small" style="margin:6px 0">${esc(role.description || '')}</p>
+    <h3 style="margin-top:10px">职责</h3><div class="small">${esc(role.responsibilities || '（无）')}</div>
+    <h3 style="margin-top:10px">什么时候用</h3><div class="small">${esc(role.whenToUse || '（无）')}</div>
+    <h3 style="margin-top:10px">什么时候不用</h3><div class="small">${esc(role.whenNotToUse || '（无）')}</div>
+    <h3 style="margin-top:10px">必需能力</h3><div class="chips">${(role.requiredCapabilities || []).map((c) => `<span class="chip">${esc(c)}</span>`).join('') || '<span class="muted small">无</span>'}</div>
+    <h3 style="margin-top:10px">权限（显式权限位）</h3><div class="chips">${permHtml}</div>${permWarn}
+    <h3 style="margin-top:10px">禁止行为</h3><ul class="kv-list">${(role.forbiddenActions || []).map((x) => `<li>${esc(x)}</li>`).join('') || '<li>无</li>'}</ul>
+    <div class="sec-gap">
+      <h3>当前槽位：${esc(slot.title || role.name)}${slot.isCaptain ? '（队长）' : ''}</h3>
+      <div class="small ${agent ? (missing.length ? 'badge err' : 'badge ok') : 'muted'}" style="margin-bottom:6px">
+        ${agent ? (missing.length ? ('缺必需能力：' + missing.map(esc).join('、')) : ('成员 ' + esc(agent.name) + ' 满足全部必需能力')) : '尚未指派成员'}
+      </div>
+      <label class="fld">本槽位调用条件补充（可选，仅影响这次编队，不改职位定义）</label>
+      <textarea placeholder="例如：只在代码改动涉及数据库时调用" oninput="setSlotOverride('whenToUse', this.value)">${esc(ov.whenToUse || '')}</textarea>
+      <label class="fld">本槽位职责补充（可选）</label>
+      <textarea placeholder="例如：重点检查权限校验与边界条件" oninput="setSlotOverride('responsibilities', this.value)">${esc(ov.responsibilities || '')}</textarea>
+    </div>`;
+}
+function setSlotOverride(key, value) {
+  const slot = S.selectedSlotId ? slotById(S.selectedSlotId) : null;
+  if (!slot) return;
+  if (!slot.roleOverrides) slot.roleOverrides = {};
+  if (value && value.trim()) slot.roleOverrides[key] = value.trim(); else delete slot.roleOverrides[key];
+  if (!Object.keys(slot.roleOverrides).length) delete slot.roleOverrides;
+  markDirty();
+}
+/** 与 formation-validator.isReviewerRole / isExecutorRole 的语义口径一致，仅用于角色表单/详情提示（最终以服务端校验为准） */
+function isRoleReviewer(role) {
+  if (!role) return false;
+  if (['code-reviewer', 'reviewer', 'final-auditor', 'tester'].includes(role.id)) return true;
+  if (['executor', 'co-executor', 'writer', 'researcher'].includes(role.id)) return false;
+  return Boolean(role.permissions && role.permissions.canReviewOthers);
+}
+function isRoleExecutor(role) {
+  if (!role) return false;
+  if (['executor', 'co-executor', 'writer', 'researcher'].includes(role.id)) return true;
+  if (['code-reviewer', 'reviewer', 'final-auditor', 'tester'].includes(role.id)) return false;
+  const p = role.permissions || {};
+  if (p.canWriteFiles) return true;
+  return Boolean(p.canRunCommands && !p.canReviewOthers);
+}
+
+/* 编辑器动作 */
+function collectTeamPayload(statusOverride) {
+  syncTeamMeta();
+  const e = S.editing;
+  const out = {
+    name: e.name,
+    description: e.description,
+    status: statusOverride || e.status,
+    origin: e.origin === 'smart' ? 'smart' : 'manual',
+    rules: { allowMultiPosition: Boolean(e.rules && e.rules.allowMultiPosition) },
+    slots: (e.slots || []).map((s) => {
+      const o = { slotId: s.slotId, roleId: s.roleId, memberId: s.memberId || null, isCaptain: Boolean(s.isCaptain), title: s.title || null };
+      if (s.roleOverrides && Object.keys(s.roleOverrides).length) o.roleOverrides = s.roleOverrides;
+      return o;
+    }),
+  };
+  if (e.id && !e._isNew) out.id = e.id;
+  return out;
+}
+function renderValidation(v) {
+  const box = document.getElementById('editor-validation');
+  if (!v) { box.innerHTML = ''; return; }
+  const errors = v.errors || []; const warnings = v.warnings || [];
+  if (!errors.length && !warnings.length) {
+    box.innerHTML = '<div class="val-box ok">✓ 校验通过：没有发现问题，所有已指派成员均满足职位必要条件。</div>';
+    return;
+  }
+  const lines = [
+    ...errors.map((x) => `<div class="val-line"><span class="tag e">拦截</span><span>${esc(x.message)}</span></div>`),
+    ...warnings.map((x) => `<div class="val-line"><span class="tag w">提示</span><span>${esc(x.message)}</span></div>`),
+  ].join('');
+  box.innerHTML = `<div class="val-box ${errors.length ? 'err' : 'ok'}">${errors.length ? '✗ 存在 ' + errors.length + ' 项拦截问题，修好才能保存为模板/用于任务' : '✓ 可以保存'}${warnings.length ? '（' + warnings.length + ' 条提示）' : ''}${lines}</div>`;
+}
+async function saveTeam(status) {
+  if (!S.editing) return;
+  const payload = collectTeamPayload(status);
+  try {
+    const r = await api('POST', '/api/formation/teams', payload);
+    S.editing = JSON.parse(JSON.stringify(r.team));
+    S.editing._isNew = false;
+    if (!S.editing.origin) S.editing.origin = 'manual';
+    S.dirty = false;
+    S.selectedSlotId = S.selectedSlotId || S.editing.slots[0]?.slotId || null;
+    renderValidation(r.validation);
+    await loadCore();
+    renderEditor();
+    renderValidation(r.validation);
+    toast(status === 'template' ? `已保存为长期模板（v${r.team.version}）` : `草稿已保存（v${r.team.version}）`);
+  } catch (e) {
+    if (e.data && e.data.validation) renderValidation(e.data.validation);
+    toast('保存失败：' + e.message, true);
+  }
+}
+async function testTeam() {
+  if (!S.editing) return;
+  const payload = collectTeamPayload(S.editing.status);
+  try {
+    const r = await api('POST', '/api/formation/teams/validate', { team: payload, mode: payload.status === 'template' ? 'template' : 'draft' });
+    renderValidation(r.validation);
+    toast(r.ok ? '测试编队：通过' : '测试编队：发现问题', !r.ok);
+  } catch (e) { toast('测试失败：' + e.message, true); }
+}
+async function cloneCurrentTeam() {
+  if (!S.editing) return;
+  if (S.editing._isNew || !S.editing.id) { toast('请先保存一次再复制', true); return; }
+  try {
+    const r = await api('POST', '/api/formation/teams/clone', { srcId: S.editing.id });
+    await loadCore();
+    openEditor(r.team.id);
+    toast('已复制为草稿：' + r.team.name);
+  } catch (e) { toast('复制失败：' + e.message, true); }
+}
+async function cloneTeam(id) {
+  try {
+    const r = await api('POST', '/api/formation/teams/clone', { srcId: id });
+    await loadCore(); renderTeamList();
+    toast('已复制为草稿：' + r.team.name);
+  } catch (e) { toast('复制失败：' + e.message, true); }
+}
+async function deleteCurrentTeam() {
+  if (!S.editing) return;
+  if (S.editing._isNew || !S.editing.id) { backToList(); return; }
+  if (!confirm(`确认删除编队「${S.editing.name || S.editing.id}」？删除模板不会影响已生成的任务配置。`)) return;
+  try {
+    await api('DELETE', '/api/formation/teams?id=' + encodeURIComponent(S.editing.id));
+    toast('已删除');
+    await loadCore();
+    backToList();
+  } catch (e) { toast('删除失败：' + e.message, true); }
+}
+async function deleteTeam(id) {
+  const t = S.teams.find((x) => x.id === id);
+  if (!confirm(`确认删除编队「${t ? t.name : id}」？删除模板不会影响已生成的任务配置。`)) return;
+  try { await api('DELETE', '/api/formation/teams?id=' + encodeURIComponent(id)); await loadCore(); renderTeamList(); toast('已删除'); }
+  catch (e) { toast('删除失败：' + e.message, true); }
+}
+async function useForTask() {
+  if (!S.editing) return;
+  if (S.editing._isNew || !S.editing.id) { toast('请先保存编队，再用于单次任务', true); return; }
+  useTeamForTask(S.editing.id);
+}
+function useTeamForTask(teamId) {
+  switchView('task').then(() => {
+    const sel = document.getElementById('task-team');
+    if (sel) sel.value = teamId;
+  });
+}
+
+/* ---------------- 智能配队推荐（P3-06：只读候选，人工确认后才填入同一草稿） ---------------- */
+function setSmartEnabled(enabled) {
+  S.smartEnabled = Boolean(enabled);
+  if (!S.smartEnabled) S.recommendation = null;
+  renderSmartToolbar();
+  renderRecommendations();
+}
+function renderSmartToolbar() {
+  const btn = document.getElementById('btn-recommend');
+  const hint = document.getElementById('recommend-hint');
+  const chk = document.getElementById('ed-smart');
+  if (!btn) return;
+  if (chk) chk.checked = S.smartEnabled;
+  btn.classList.toggle('hidden', !S.smartEnabled);
+  btn.disabled = !S.smartEnabled || S.recommendBusy || !S.editing;
+  btn.textContent = S.recommendBusy ? '推荐计算中…' : '✨ 生成配队推荐';
+  if (hint) hint.textContent = S.smartEnabled
+    ? '只生成候选与理由；接受后才填入草稿，不自动覆盖、不自动派发'
+    : '智能推荐已关闭；手动配队、校验、保存不受影响';
+}
+async function requestRecommendations() {
+  if (!S.editing || !S.smartEnabled || S.recommendBusy) return;
+  S.recommendBusy = true; renderSmartToolbar();
+  try {
+    const payload = collectTeamPayload('draft'); // 只同步输入，不触发保存/派发
+    const r = await api('POST', '/api/formation/teams/recommend', { team: payload, limit: 3 });
+    if (!S.smartEnabled) return;
+    S.recommendation = r.recommendation || null;
+    renderRecommendations();
+    toast(S.recommendation && S.recommendation.ok ? '已生成推荐；草稿尚未修改' : '暂无可推荐的候选人');
+  } catch (e) {
+    toast('生成推荐失败：' + e.message, true);
+  } finally {
+    S.recommendBusy = false;
+    renderSmartToolbar();
+  }
+}
+function dismissRecommendations() {
+  S.recommendation = null;
+  renderRecommendations();
+  toast('已关闭推荐；草稿未改动');
+}
+function renderRecommendations() {
+  const box = document.getElementById('editor-recommend');
+  if (!box) return;
+  const rec = S.recommendation;
+  if (!S.editing || !S.smartEnabled || !rec) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  const emptySlots = (rec.slots || []).filter((sr) => {
+    const s = slotById(sr.slotId);
+    return s && !s.memberId && sr.candidates && sr.candidates.length;
+  });
+  const header = `<div class="rec-head"><strong>智能配队推荐</strong><span class="badge">只读候选</span><span class="muted small">按能力/在线状态/职位范围打分，并逐人通过团队校验；不会自动填入或派发</span><span class="grow"></span>${emptySlots.length ? `<button class="btn small primary" onclick="acceptEmptyRecommendations()">填入 ${emptySlots.length} 个空槽推荐</button>` : ''}<button class="btn small" onclick="dismissRecommendations()">拒绝并关闭</button></div>`;
+  const slotsHtml = (rec.slots || []).map((sr) => {
+    const slot = slotById(sr.slotId);
+    if (!slot) return '';
+    const cur = slot.memberId ? (agentById(slot.memberId)?.name || slot.memberId) : '空槽';
+    const title = slot.title ? `（${esc(slot.title)}）` : '';
+    const cands = (sr.candidates || []).map((c, i) => {
+      const isCurrent = slot.memberId === c.memberId;
+      const action = isCurrent
+        ? '<span class="badge ok">当前成员</span>'
+        : slot.memberId
+          ? `<button class="btn small" onclick="acceptRecommendation('${esc(sr.slotId)}','${esc(c.memberId)}', true)">替换当前成员（${esc(cur)} → ${esc(c.name)}）</button>`
+          : `<button class="btn small primary" onclick="acceptRecommendation('${esc(sr.slotId)}','${esc(c.memberId)}')">填入该槽</button>`;
+      const reasons = (c.reasons || []).map((x) => `<li>${esc(x)}</li>`).join('');
+      return `<div class="rec-cand"><div class="row"><span class="badge">#${i + 1}</span><strong>${esc(c.name || c.memberId)}</strong><span class="muted small">${esc(c.memberId)} · 评分 ${Number(c.score || 0).toFixed(2)}</span><span class="grow"></span>${action}</div><ul class="rec-reasons">${reasons}</ul></div>`;
+    }).join('') || '<div class="muted small">没有通过硬条件与团队校验的候选。</div>';
+    const excluded = (sr.excluded || []).slice(0, 4).map((ex) => `<div class="rec-excluded">未入选：${esc(ex.name || ex.memberId || '—')} —— ${esc((ex.reasons || []).join('；'))}</div>`).join('');
+    return `<div class="rec-slot"><div class="row"><strong>${esc(sr.roleName || sr.roleId)}</strong><span class="badge ${slot.memberId ? 'ok' : ''}">当前：${esc(cur)}</span><span class="muted small">槽位 ${esc(sr.slotId)}${title}${sr.requiredCapabilities && sr.requiredCapabilities.length ? ' · 必需：' + sr.requiredCapabilities.map(esc).join('/') : ''}</span></div>${cands}${excluded ? `<div style="margin-top:6px">${excluded}</div>` : ''}</div>`;
+  }).join('');
+  box.innerHTML = header + slotsHtml;
+}
+function acceptRecommendation(slotId, memberId, isReplace = false) {
+  if (!S.editing) return;
+  const slot = slotById(slotId); if (!slot) return;
+  const agent = agentById(memberId); if (!agent) { toast('未知成员：' + memberId, true); return; }
+  const prev = slot.memberId ? (agentById(slot.memberId)?.name || slot.memberId) : null;
+  slot.memberId = memberId;
+  S.editing.origin = 'smart';
+  markDirty(); // 保留推荐面板，方便继续逐槽调整；不自动派发
+  renderEditorSlots(); renderRoleDetail(); renderRecommendations();
+  toast(isReplace && prev
+    ? `已按你的选择将「${slot.title || (roleById(slot.roleId)?.name || slotId)}」从 ${prev} 替换为 ${agent.name}（仅草稿，未派发）`
+    : `已将 ${agent.name} 填入草稿（仅草稿，未派发）`);
+}
+async function acceptEmptyRecommendations() {
+  const rec = S.recommendation;
+  if (!S.editing || !S.smartEnabled || !rec) return;
+  let filled = 0; let skipped = 0;
+  for (const sr of rec.slots || []) {
+    const slot = slotById(sr.slotId);
+    if (!slot || slot.memberId || !sr.candidates || !sr.candidates.length) continue;
+    let chosen = null;
+    for (const c of sr.candidates) {
+      const draft = collectTeamPayload('draft');
+      const ds = draft.slots.find((x) => x.slotId === sr.slotId);
+      if (!ds) continue;
+      ds.memberId = c.memberId;
+      try {
+        const v = await api('POST', '/api/formation/teams/validate', { team: draft, mode: 'draft' });
+        if (v.ok) { chosen = c; break; }
+      } catch (e) { /* 该候选填入后冲突则尝试下一位 */ }
+    }
+    if (chosen) {
+      const target = S.editing.slots.find((x) => x.slotId === sr.slotId);
+      target.memberId = chosen.memberId;
+      S.editing.origin = 'smart';
+      filled += 1;
+    } else skipped += 1;
+  }
+  if (filled) {
+    markDirty();
+    renderEditorSlots(); renderRoleDetail(); renderRecommendations();
+  }
+  toast(filled ? `已填入 ${filled} 个空槽推荐（仅草稿，未派发）` : (skipped ? '候选与现有草稿冲突，未填入任何空槽' : '当前没有可填入的空槽'), !filled && skipped > 0);
+}
+
+/* ---------------- 成员仓库 ---------------- */
+async function loadMembers(force) {
+  try {
+    const ag = await api('GET', '/api/formation/agents');
+    S.agents = ag.agents || [];
+    document.getElementById('health').textContent = '成员 ' + S.agents.length + ' · 探活 ' + (ag.probedAt || '').slice(11, 19);
+    renderMembers();
+    if (force) toast('已重新探活');
+  } catch (e) { toast('加载成员失败：' + e.message, true); }
+}
+function renderMembers() {
+  const box = document.getElementById('members-cards');
+  box.innerHTML = S.agents.map((a) => {
+    const dot = a.status === 'connected' || a.status === 'available' ? 'ok' : a.status === 'busy' ? 'warn' : a.status === 'error' ? 'err' : 'off';
+    const statusText = (STATUS_META[a.status] || [a.statusLabel || a.status || '未知'])[0];
+    const roles = (a.allowedRoles || []).join(', ');
+    return `<div class="card">
+      <div class="row"><span class="dot ${dot}" style="width:9px;height:9px;border-radius:50%;display:inline-block"></span><strong>${esc(a.name || a.id)}</strong>
+        <span class="badge ${statusBadgeClass(a.status)}">${esc(statusText)}</span><span class="badge">${esc(a.kind || '')}</span><span class="grow"></span><span class="muted small">${esc(a.id)}</span></div>
+      <div class="muted small" style="margin:6px 0">${esc(a.healthDetail || a.interfaceNote || '')}</div>
+      <div class="chips">${capChips(a.capabilities, 12)}</div>
+      <label class="fld">定位 / 擅长（会写入 config/agents.json，不影响成员能力数据）</label>
+      <textarea id="mf-strengths-${esc(a.id)}" placeholder="擅长什么">${esc(a.strengths || '')}</textarea>
+      <label class="fld">不擅长 / 注意点</label>
+      <textarea id="mf-weaknesses-${esc(a.id)}" placeholder="不擅长什么、需要别人补位什么">${esc(a.weaknesses || '')}</textarea>
+      <label class="fld">可担任职位（逗号分隔职位 id，留空=不限制）</label>
+      <input type="text" id="mf-roles-${esc(a.id)}" value="${esc(roles)}" placeholder="例如：captain, planner">
+      <div class="row" style="margin-top:8px">
+        <button class="btn small" onclick="probeMember('${esc(a.id)}')">探活</button>
+        <button class="btn small primary" onclick="saveMember('${esc(a.id)}')">保存描述</button>
+      </div>
+    </div>`;
+  }).join('') || '<div class="card muted">没有成员</div>';
+}
+async function probeMember(id) {
+  try {
+    const r = await api('POST', '/api/formation/agents/test', { id });
+    toast(`${id}：${r.ok ? '在线' : '不可用'}（${r.status}${r.detail ? ' · ' + r.detail : ''}）`, !r.ok);
+    await loadMembers(false);
+  } catch (e) { toast('探活失败：' + e.message, true); }
+}
+async function saveMember(id) {
+  try {
+    await api('POST', '/api/formation/agents/profile', {
+      id,
+      strengths: document.getElementById('mf-strengths-' + id).value,
+      weaknesses: document.getElementById('mf-weaknesses-' + id).value,
+      allowedRoles: document.getElementById('mf-roles-' + id).value.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
+    });
+    toast('已保存 ' + id + ' 的描述');
+    await loadMembers(false);
+  } catch (e) { toast('保存失败：' + e.message, true); }
+}
+
+/* ---------------- 职位管理 ---------------- */
+async function loadRoles() {
+  try {
+    const rl = await api('GET', '/api/formation/roles');
+    S.roles = rl.roles || [];
+    applyRolesMeta(rl.meta);
+    renderRoles();
+  } catch (e) { toast('加载职位失败：' + e.message, true); }
+}
+function renderRoles() {
+  const box = document.getElementById('roles-cards');
+  box.innerHTML = S.roles.map((r) => {
+    const granted = permKeys().filter((k) => r.permissions && r.permissions[k]);
+    const risky = !r.preset && isRoleReviewer(r) && isRoleExecutor(r);
+    return `<div class="card">
+      <div class="row"><strong>${esc(r.name)}</strong><span class="badge ${r.preset ? 'accent' : ''}">${r.preset ? '系统预设' : '自定义'}</span>${risky ? '<span class="badge err">执行+审查冲突</span>' : ''}<span class="grow"></span><span class="muted small">${esc(r.id)}</span></div>
+      <div class="muted small" style="margin:6px 0">${esc(r.description || '')}</div>
+      <div class="small"><b>职责：</b>${esc(r.responsibilities || '')}</div>
+      <div class="small" style="margin-top:4px"><b>何时用：</b>${esc(r.whenToUse || '')}</div>
+      <div class="chips">${(r.requiredCapabilities || []).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
+      <div class="chips">${granted.map((k) => `<span class="chip" title="${esc(permDesc(k))}">${esc(permLabel(k))}</span>`).join('') || '<span class="muted small">无特殊权限</span>'}</div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn small" onclick="editRole('${esc(r.id)}')">${r.preset ? '查看' : '编辑'}</button>
+        ${r.preset ? '' : `<button class="btn small danger" onclick="deleteRole('${esc(r.id)}')">删除</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+function rolePermFormHtml(role, disabled) {
+  const perms = role && role.permissions ? role.permissions : {};
+  return `<div class="perm-grid">${permKeys().map((k) => `<label class="perm-opt" title="${esc(permDesc(k))}"><input type="checkbox" data-perm="${esc(k)}" ${perms[k] ? 'checked' : ''} ${disabled ? 'disabled' : ''} onchange="updateRolePermHint()"><span><b>${esc(permLabel(k))}</b> <span class="muted">${esc(k)}</span><small>${esc(permDesc(k))}</small></span></label>`).join('')}</div>`;
+}
+function renderRoleCapPicks() {
+  const input = document.getElementById('rf-caps');
+  const box = document.getElementById('rf-cap-picks');
+  if (!input || !box) return;
+  const active = new Set(input.value.split(/[,，]/).map((x) => x.trim().toLowerCase()).filter(Boolean));
+  box.innerHTML = capOptions().map((c) => `<button type="button" class="cap-pick ${active.has(c) ? 'on' : ''}" title="点击添加/移除规范能力 ${esc(c)}" onclick="toggleRoleCap('${esc(c)}')">${esc(c)}</button>`).join('');
+}
+function toggleRoleCap(cap) {
+  const input = document.getElementById('rf-caps');
+  if (!input) return;
+  const list = input.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+  const idx = list.findIndex((x) => x.toLowerCase() === cap.toLowerCase());
+  if (idx >= 0) list.splice(idx, 1); else list.push(cap);
+  input.value = list.join(', ');
+  renderRoleCapPicks();
+}
+function updateRolePermHint() {
+  const perms = {};
+  document.querySelectorAll('#rf-perms input[data-perm]').forEach((el) => { perms[el.dataset.perm] = el.checked; });
+  const hint = document.getElementById('rf-perm-hint');
+  if (!hint) return;
+  const conflict = (perms.canWriteFiles || (perms.canRunCommands && !perms.canReviewOthers)) && perms.canReviewOthers;
+  hint.innerHTML = conflict
+    ? '<span class="perm-warn" data-code="ROLE_PERMISSION_CONFLICT">⚠ 同时勾选“可写文件/可执行命令”与“可审查他人”：该自定义职位分派到编队时会被统一校验拦截（ROLE_PERMISSION_CONFLICT），不能靠改名绕过自审约束；建议拆成执行、审查两个职位。</span>'
+    : '权限会随自定义职位定义保存；分派时由编队校验器按统一规则判断（预设与自定义职位同一套规则）。';
+}
+function newRole() {
+  S.editingRoleId = null;
+  const f = document.getElementById('role-form');
+  f.classList.remove('hidden');
+  document.getElementById('role-form-title').textContent = '新建自定义职位';
+  document.getElementById('rf-id').value = ''; document.getElementById('rf-id').disabled = false;
+  for (const id of ['rf-name', 'rf-desc', 'rf-resp', 'rf-when', 'rf-notwhen', 'rf-caps', 'rf-forbid']) document.getElementById(id).value = '';
+  document.getElementById('rf-perms').innerHTML = rolePermFormHtml({ permissions: {} }, false);
+  renderRoleCapPicks();
+  updateRolePermHint();
+}
+function editRole(id) {
+  const r = roleById(id); if (!r) return;
+  S.editingRoleId = r.preset ? null : id;
+  const f = document.getElementById('role-form');
+  f.classList.remove('hidden');
+  document.getElementById('role-form-title').textContent = r.preset ? `查看系统预设职位：${r.name}（不可修改）` : `编辑自定义职位：${r.name}`;
+  document.getElementById('rf-id').value = r.id;
+  document.getElementById('rf-id').disabled = true;
+  document.getElementById('rf-name').value = r.name || '';
+  document.getElementById('rf-desc').value = r.description || '';
+  document.getElementById('rf-resp').value = r.responsibilities || '';
+  document.getElementById('rf-when').value = r.whenToUse || '';
+  document.getElementById('rf-notwhen').value = r.whenNotToUse || '';
+  document.getElementById('rf-caps').value = (r.requiredCapabilities || []).join(', ');
+  document.getElementById('rf-forbid').value = (r.forbiddenActions || []).join(', ');
+  document.getElementById('rf-perms').innerHTML = rolePermFormHtml(r, Boolean(r.preset));
+  renderRoleCapPicks();
+  updateRolePermHint();
+}
+async function saveRole() {
+  const id = document.getElementById('rf-id').value.trim();
+  if (!id) { toast('职位 id 必填', true); return; }
+  const permissions = {};
+  document.querySelectorAll('#rf-perms input[data-perm]').forEach((el) => { permissions[el.dataset.perm] = el.checked; });
+  const split = (v) => v.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+  try {
+    await api('POST', '/api/formation/roles', {
+      id, name: document.getElementById('rf-name').value.trim(),
+      description: document.getElementById('rf-desc').value.trim(),
+      responsibilities: document.getElementById('rf-resp').value.trim(),
+      whenToUse: document.getElementById('rf-when').value.trim(),
+      whenNotToUse: document.getElementById('rf-notwhen').value.trim(),
+      requiredCapabilities: split(document.getElementById('rf-caps').value),
+      forbiddenActions: split(document.getElementById('rf-forbid').value),
+      permissions,
+    });
+    toast('职位已保存');
+    document.getElementById('role-form').classList.add('hidden');
+    await loadRoles();
+  } catch (e) { toast('保存职位失败：' + e.message, true); }
+}
+async function deleteRole(id) {
+  if (!confirm(`确认删除自定义职位「${id}」？`)) return;
+  try { await api('DELETE', '/api/formation/roles?id=' + encodeURIComponent(id)); toast('已删除'); await loadRoles(); }
+  catch (e) { toast('删除失败：' + e.message, true); }
+}
+
+/* ---------------- 任务编队（快照） ---------------- */
+async function loadTaskView() {
+  await loadCore();
+  const sel = document.getElementById('task-team');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— 选择编队 —</option>' + S.teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}（${t.status === 'template' ? '模板' : '草稿'} v${t.version}）</option>`).join('');
+  if (cur && S.teams.some((t) => t.id === cur)) sel.value = cur;
+  else if (S.editing && S.editing.id) sel.value = S.editing.id;
+}
+async function createSnapshotFromUi() {
+  const sessionId = document.getElementById('task-session').value.trim();
+  const teamId = document.getElementById('task-team').value;
+  const label = document.getElementById('task-label').value.trim();
+  const box = document.getElementById('task-result');
+  if (!sessionId) { toast('请填写会话 / 任务 ID', true); return; }
+  if (!teamId) { toast('请选择编队', true); return; }
+  try {
+    const r = await api('POST', '/api/formation/snapshots', { sessionId, teamId, label, reason: 'panel' });
+    const s = r.snapshot;
+    box.innerHTML = `<div class="val-box ok" style="margin-top:12px">✓ 已生成任务配置（revision ${r.revision}，快照 ${esc(s.snapshotId)}，固化时间 ${esc((s.createdAt || '').replace('T', ' ').slice(0, 19))}）
+      <div class="chips" style="margin-top:6px">${(s.slots || []).map((x) => `<span class="chip">${x.isCaptain ? '★ ' : ''}${esc(x.roleName)} ← ${esc(x.member ? x.member.name : '空槽')}</span>`).join('')}</div>
+      <div class="muted small" style="margin-top:6px">已固化到该会话的 formation.json；之后改模板不会影响这次任务。可在「编队记录」查看。</div></div>`;
+    toast('任务配置已生成');
+  } catch (e) {
+    const v = e.data && e.data.validation;
+    const lines = v ? [...(v.errors || []).map((x) => `<div class="val-line"><span class="tag e">拦截</span><span>${esc(x.message)}</span></div>`), ...(v.warnings || []).map((x) => `<div class="val-line"><span class="tag w">提示</span><span>${esc(x.message)}</span></div>`)] .join('') : '';
+    box.innerHTML = `<div class="val-box err" style="margin-top:12px">✗ ${esc(e.message)}${lines}</div>`;
+    toast('生成失败：' + e.message, true);
+  }
+}
+
+/* ---------------- 编队记录 ---------------- */
+async function loadRecords(force) {
+  try {
+    const r = await api('GET', '/api/formation/snapshots?limit=60');
+    S.snapshots = r.snapshots || [];
+    renderRecords();
+    if (force) toast('已刷新');
+  } catch (e) { toast('加载编队记录失败：' + e.message, true); }
+}
+function renderRecords() {
+  const box = document.getElementById('records-list');
+  if (!S.snapshots.length) { box.innerHTML = '<div class="card muted">还没有任务配置快照。到「任务编队」选一个编队生成即可。</div>'; return; }
+  box.innerHTML = S.snapshots.map((s) => `<div class="card snap-card" onclick="showRecord('${esc(s.sessionId)}')">
+    <div class="row"><strong>${esc(s.label || s.formationName || s.sessionId)}</strong><span class="badge accent">revision ${esc(s.revision)}</span><span class="grow"></span><span class="muted small">${esc((s.createdAt || '').replace('T', ' ').slice(0, 19))}</span></div>
+    <div class="muted small" style="margin:5px 0">会话 ${esc(s.sessionId)} · 编队 ${esc(s.formationName || s.formationId || '-')} · 模板版本 v${esc(s.formationVersion ?? '-')}</div>
+    <div class="chips">${(s.slots || []).map((x) => `<span class="chip">${x.isCaptain ? '★ ' : ''}${esc(x.roleName)} ← ${esc(x.memberName || '空槽')}</span>`).join('')}</div>
+  </div>`).join('');
+}
+async function showRecord(sessionId) {
+  try {
+    const r = await api('GET', '/api/formation/snapshots?sessionId=' + encodeURIComponent(sessionId));
+    const s = r.snapshot; const hist = r.history || [];
+    const box = document.getElementById('record-detail');
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="row"><h3 style="margin:0">快照详情 · ${esc(sessionId)}</h3><span class="badge accent">revision ${esc(s.revision)}</span><span class="grow"></span><button class="btn small" onclick="document.getElementById('record-detail').classList.add('hidden')">收起</button></div>
+      <div class="muted small" style="margin:6px 0">快照 ${esc(s.snapshotId)} · 编队 ${esc(s.formationName || '-')}（v${esc(s.formationVersion ?? '-')}）· 固化于 ${esc((s.createdAt || '').replace('T', ' ').slice(0, 19))} · 原因 ${esc(s.reason || '-')}</div>
+      <div class="grid-cards sec-gap">${(s.slots || []).map((x) => `<div class="card">
+        <div class="row"><strong>${esc(x.roleName)}</strong>${x.isCaptain ? '<span class="badge warn">★ 队长</span>' : ''}<span class="grow"></span><span class="badge">${esc(x.roleId)}</span></div>
+        <div class="small" style="margin-top:6px">成员：<b>${esc(x.member ? x.member.name : '空槽')}</b>${x.member ? `（<span class="badge ${statusBadgeClass(x.member.status)}">${esc(x.member.statusLabel || x.member.status)}</span>）` : ''}</div>
+        <div class="small muted" style="margin-top:4px">职责：${esc(x.role.responsibilities || '')}</div>
+        <div class="chips">${(x.role.requiredCapabilities || []).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
+      </div>`).join('')}</div>
+      <h3 style="margin-top:12px">变更历史（${hist.length}）</h3>
+      <ul class="kv-list">${hist.map((h) => `<li>${esc((h.at || '').replace('T', ' ').slice(0, 19))} · ${esc(h.action)} · revision ${esc(h.revision)}${h.reason ? ' · ' + esc(h.reason) : ''}</li>`).join('')}</ul>`;
+  } catch (e) { toast('读取快照失败：' + e.message, true); }
+}
+
+/* ---------------- 动态协作（V2.3） ---------------- */
+const TERMINAL_DYN = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'EXPIRED']);
+const dynSplit = (v) => String(v || '').split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+function dynBadge(status) {
+  const s = String(status || '');
+  const cls = ['ACTIVE', 'COMPLETED', 'VERIFIED', 'ACCEPTED'].includes(s) ? 'ok'
+    : ['FAILED', 'REJECTED', 'TIMEOUT', 'NEEDS_ATTENTION', 'CANCELLED', 'EXPIRED'].includes(s) ? 'err'
+    : ['PAUSED', 'INVITING', 'PENDING', 'RETURNED', 'REWORKED', 'RESULT_RECEIVED'].includes(s) ? 'warn' : 'accent';
+  return `<span class="badge ${cls}">${esc(s)}</span>`;
+}
+async function loadDynamic(force) {
+  const flag = document.getElementById('dyn-flag');
+  const dis = document.getElementById('dyn-disabled');
+  const main = document.getElementById('dyn-main');
+  try {
+    const [ov, st] = await Promise.all([
+      api('GET', '/api/formation/dynamic/overview?limit=80'),
+      api('GET', '/api/formation/dynamic/settings'),
+    ]);
+    flag.textContent = ov.enabled ? '功能已启用' : '功能未启用';
+    flag.className = 'badge ' + (ov.enabled ? 'ok' : 'err');
+    if (!ov.enabled) {
+      main.classList.add('hidden');
+      dis.classList.remove('hidden');
+      dis.innerHTML = `<div class="val-box err">V2.3 动态协作当前关闭：${esc(ov.reason || 'enabled=false')}。旧版固定编队/工作流保持原样运行；动态请求、邀请、临时编队、子任务均为空，不展示任何模拟数据。</div>
+        <div class="muted small" style="margin-top:8px">配置文件：${esc(ov.configPath || st.configPath || '')}</div>`;
+      if (force) toast('动态协作当前未开启');
+      return;
+    }
+    dis.classList.add('hidden');
+    main.classList.remove('hidden');
+    S.dynamic = ov;
+    const ip = st.invitationPolicy || {};
+    const p = st.policy || {};
+    document.getElementById('dyn-auto').checked = ip.autoAccept === true;
+    document.getElementById('dyn-auto-levels').value = (ip.autoAcceptRiskLevels || []).join(',');
+    document.getElementById('dyn-forbid-levels').value = (ip.forbiddenRiskLevels || []).join(',');
+    document.getElementById('dyn-max-req').value = p.maxCollaboratorsPerRequest ?? 1;
+    document.getElementById('dyn-max-parent').value = p.maxCollaboratorsPerParent ?? 3;
+    document.getElementById('dyn-max-recruit').value = p.maxRecruitmentsPerParent ?? 3;
+    document.getElementById('dyn-depth').value = p.maxDepth ?? 2;
+    document.getElementById('dyn-budget').value = p.maxBudgetUnits ?? 20;
+    document.getElementById('dyn-inv-ttl').value = st.invitationTtlMs ?? 60000;
+    renderDynAll();
+    try {
+      const au = await api('GET', '/api/formation/dynamic/audit?limit=40');
+      const evs = (au.events || []).slice().reverse();
+      document.getElementById('dyn-audit').innerHTML = evs.length
+        ? evs.map((e) => `<div>${esc((e.at || '').replace('T', ' ').slice(0, 19))} · ${esc(e.action || '-')} · ${esc(e.requestId || e.invitationId || e.subtaskId || e.formationId || '')}${e.error ? ' · ' + esc(e.error) : ''}</div>`).join('')
+        : '暂无审计事件';
+    } catch (e) { document.getElementById('dyn-audit').textContent = '审计读取失败：' + e.message; }
+    if (force) toast('动态协作已刷新');
+  } catch (e) {
+    flag.textContent = '加载失败'; flag.className = 'badge err';
+    toast('加载动态协作失败：' + e.message, true);
+  }
+}
+function renderDynAll() {
+  const d = S.dynamic || { requests: [], invitations: [], formations: [], subtasks: [] };
+  const invOf = (rid) => d.invitations.filter((x) => x.requestId === rid);
+  const formOf = (rid) => d.formations.filter((x) => x.requestId === rid);
+  const subsOf = (fid) => d.subtasks.filter((x) => x.formationId === fid);
+  const reqBox = document.getElementById('dyn-requests');
+  if (!d.requests.length) reqBox.innerHTML = '<div class="card muted">暂无求助请求。可在上方发起，或由 Agent 通过 MCP 工具 request_help 发起。</div>';
+  else reqBox.innerHTML = d.requests.map((r) => {
+    const invs = invOf(r.requestId);
+    const forms = formOf(r.requestId);
+    const cands = (r.candidates || []).map((c) => `<div class="small" style="margin-top:4px"><span class="chip">${esc(c.memberId)} · 评分 ${esc(c.score)}</span> ${(c.reasons || []).map((x) => esc(x)).join('；')}</div>`).join('');
+    const invHtml = invs.map((inv) => `<div class="small" style="margin-top:6px">邀请 ${esc(inv.invitationId)} → <b>${esc(inv.inviteeId)}</b> ${dynBadge(inv.status)} · 截止 ${esc((inv.expiresAt || '').replace('T', ' ').slice(0, 19))}${inv.responseReason ? ' · 说明：' + esc(inv.responseReason) : ''}${inv.delivery?.attempted ? ` · 投递：${esc(inv.delivery.ok ? (inv.delivery.channel || 'ok') : ('失败 ' + (inv.delivery.error || '')))}` : ''}
+      ${inv.status === 'PENDING' ? `<button class="btn small primary" onclick="dynRespond('${esc(inv.invitationId)}','ACCEPT','${esc(inv.inviteeId)}')">接受</button> <button class="btn small danger" onclick="dynRespond('${esc(inv.invitationId)}','REJECT','${esc(inv.inviteeId)}')">拒绝</button>` : ''}</div>`).join('');
+    const formHtml = forms.map((f) => `<div class="small" style="margin-top:6px">临时编队 ${esc(f.formationId)} ${dynBadge(f.status)} · 成员：${(f.members || []).map((m) => `<b>${esc(m.memberId)}</b>（临时角色 ${esc(m.tempRole)}；写文件 ${m.temporaryPermissions?.canWriteFiles ? '✓' : '✗'} / 执行命令 ${m.temporaryPermissions?.canRunCommands ? '✓' : '✗'} / 调用成员 ${m.temporaryPermissions?.canCallAgents ? '✓' : '✗'} / 复核 ${m.temporaryPermissions?.canReviewOthers ? '✓' : '✗'}${m.revokedAt ? '；已撤销' : ''}）`).join('，')} · 预算 ${esc(f.budget?.used ?? 0)}/${esc(f.budget?.limit ?? 0)}${f.closeReason ? ' · 结束原因：' + esc(f.closeReason) : ''}</div>`).join('');
+    const actions = [];
+    if (r.status === 'ACTIVE') actions.push(`<button class="btn small" onclick="dynAction('/api/formation/dynamic/pause',{requestId:'${esc(r.requestId)}'},'已暂停')">暂停</button>`);
+    if (r.status === 'PAUSED') actions.push(`<button class="btn small" onclick="dynAction('/api/formation/dynamic/resume',{requestId:'${esc(r.requestId)}'},'已恢复')">恢复</button>`);
+    if (['ACTIVE', 'PAUSED'].includes(r.status)) actions.push(`<button class="btn small primary" onclick="dynAction('/api/formation/dynamic/complete',{requestId:'${esc(r.requestId)}'},'协作已完成')">完成</button>`);
+    if (!TERMINAL_DYN.has(r.status)) actions.push(`<button class="btn small danger" onclick="dynAction('/api/formation/dynamic/cancel',{requestId:'${esc(r.requestId)}',inFlight:'cancel',reason:'面板取消'},'已取消')">取消协作</button>`);
+    return `<div class="card" style="margin-bottom:10px">
+      <div class="row"><strong>${esc(r.requestId)}</strong>${dynBadge(r.status)}<span class="badge">${esc(r.reason)}</span>
+        <span class="muted small">父任务 ${esc(r.parentTaskId)} · 求助方 ${esc(r.requesterId)} · 风险 ${esc(r.riskLevel || '-')} · 尝试 ${esc(r.attemptCount ?? 1)}</span>
+        <span class="grow"></span>${actions.join(' ')}</div>
+      <div class="small" style="margin-top:6px">目标：${esc(r.taskDescription)} → 期望：${esc(r.expectedOutput)}</div>
+      ${r.failureReason || r.cancelReason ? `<div class="small" style="margin-top:4px;color:var(--warn)">结束原因：${esc(r.failureReason || r.cancelReason)}</div>` : ''}
+      ${r.excluded?.length ? `<div class="small muted" style="margin-top:4px">已排除：${r.excluded.map((x) => `${esc(x.memberId)}（${(x.unmet || []).map((u) => esc(u.code)).join('/')}）`).join('，')}</div>` : ''}
+      ${cands ? `<div style="margin-top:6px"><span class="muted small">候选与匹配理由：</span>${cands}</div>` : ''}
+      ${invHtml}${formHtml}
+    </div>`;
+  }).join('');
+  const formBox = document.getElementById('dyn-formations');
+  if (!d.formations.length) formBox.innerHTML = '<div class="card muted">暂无临时动态编队。邀请被接受（或策略自动接受）后才会创建。</div>';
+  else formBox.innerHTML = `<div class="grid-cards">${d.formations.map((f) => {
+    const subs = subsOf(f.formationId);
+    const ref = f.parentSnapshotRef;
+    const snapRefHtml = ref && ref.snapshotId
+      ? `父任务快照：${esc(ref.formationName || ref.formationId || '编队')} rev${esc(ref.revision ?? '?')} · ${esc(ref.snapshotId)}`
+      : '父任务快照：未生成/未引用（仍为独立临时编队）';
+    return `<div class="card">
+      <div class="row"><strong>${esc(f.formationId)}</strong>${dynBadge(f.status)}<span class="badge accent">DYNAMIC</span><span class="grow"></span><span class="muted small">深度 ${esc(f.depth)}</span></div>
+      <div class="small muted" style="margin-top:5px">父任务 ${esc(f.parentTaskId)} · 邀请接受后创建 · 截止 ${esc((f.expiresAt || '').replace('T', ' ').slice(0, 19))}</div>
+      <div class="small muted" style="margin-top:4px">${snapRefHtml}</div>
+      ${(f.members || []).map((m) => `<div class="small" style="margin-top:6px"><b>${esc(m.memberId)}</b> · 临时角色 ${esc(m.tempRole)} · 加入 ${esc((m.joinedAt || '').replace('T', ' ').slice(0, 19))}${m.revokedAt ? ' · <span style="color:var(--ok)">授权已撤销 ' + esc((m.revokedAt || '').slice(11, 19)) + '</span>' : ''}
+        <div class="chips">${Object.entries(m.temporaryPermissions || {}).map(([k, v]) => `<span class="chip">${esc(permLabel(k))} ${v ? '✓' : '✗'}</span>`).join('')}</div></div>`).join('')}
+      <div class="small muted" style="margin-top:6px">预算 ${esc(f.budget?.used ?? 0)}/${esc(f.budget?.limit ?? 0)} · 子任务 ${subs.length} 个${f.closeReason ? ' · 结束原因 ' + esc(f.closeReason) : ''}</div>
+    </div>`;
+  }).join('')}</div>`;
+  const subBox = document.getElementById('dyn-subtasks');
+  if (!d.subtasks.length) subBox.innerHTML = '<div class="card muted">暂无动态子任务。</div>';
+  else subBox.innerHTML = d.subtasks.map((s) => {
+    const btns = [`<button class="btn small" onclick="dynAction('/api/formation/dynamic/sync-subtask',{subtaskId:'${esc(s.subtaskId)}'},'已同步')">同步</button>`];
+    if (s.status === 'RESULT_RECEIVED') {
+      btns.push(`<button class="btn small primary" onclick="dynAction('/api/formation/dynamic/verify-subtask',{subtaskId:'${esc(s.subtaskId)}',accepted:true,by:'local-operator',evidence:'面板人工核对通过'},'已验收')">验收通过</button>`);
+      btns.push(`<button class="btn small danger" onclick="dynAction('/api/formation/dynamic/verify-subtask',{subtaskId:'${esc(s.subtaskId)}',accepted:false,by:'local-operator',reason:'面板退回'},'已退回')">退回</button>`);
+    }
+    if (['RETURNED', 'FAILED', 'TIMEOUT', 'NEEDS_ATTENTION'].includes(s.status)) btns.push(`<button class="btn small primary" onclick="dynAction('/api/formation/dynamic/rework-subtask',{subtaskId:'${esc(s.subtaskId)}',by:'local-operator',reason:'面板返工'},'已重新派发返工')">返工</button>`);
+    return `<div class="card" style="margin-bottom:10px">
+      <div class="row"><strong>${esc(s.subtaskId)}</strong>${dynBadge(s.status)}<span class="badge">${esc(s.assigneeId)}</span>
+        <span class="muted small">临时编队 ${esc(s.formationId)}${s.reworkOf ? ' · 返工自 ' + esc(s.reworkOf) : ''}</span><span class="grow"></span>${btns.join(' ')}</div>
+      <div class="small" style="margin-top:6px">目标：${esc(s.objective)} → 期望：${esc(s.expectedOutput)}</div>
+      ${s.result?.summary ? `<div class="small" style="margin-top:4px">回传结果（${esc(s.result.status)}）：${esc(s.result.summary)}${(s.result.artifacts || []).length ? ' · 产物：' + s.result.artifacts.map((a) => esc(a)).join(', ') : ''}</div>` : ''}
+      ${s.error ? `<div class="small" style="margin-top:4px;color:var(--err)">异常：${esc(s.error.code || '')} ${esc(s.error.message || '')}</div>` : ''}
+      ${s.verification ? `<div class="small" style="margin-top:4px">验证：${s.verification.accepted ? '通过' : '退回'} · by ${esc(s.verification.by)}${s.verification.reason ? ' · ' + esc(s.verification.reason) : ''}${s.verification.evidence ? ' · 证据 ' + esc(s.verification.evidence) : ''}</div>` : ''}
+      ${s.engineTaskId ? `<div class="small" style="margin-top:4px"><button class="btn small" onclick="dynQuality('${esc(s.engineTaskId)}','q-${esc(s.subtaskId)}')">质量六项</button> <span id="q-${esc(s.subtaskId)}" class="muted"></span></div>` : ''}
+    </div>`;
+  }).join('');
+}
+async function dynSaveSettings() {
+  try {
+    const body = {
+      invitationPolicy: {
+        autoAccept: document.getElementById('dyn-auto').checked,
+        autoAcceptRiskLevels: dynSplit(document.getElementById('dyn-auto-levels').value),
+        forbiddenRiskLevels: dynSplit(document.getElementById('dyn-forbid-levels').value),
+      },
+      policy: {
+        maxCollaboratorsPerRequest: Number(document.getElementById('dyn-max-req').value),
+        maxCollaboratorsPerParent: Number(document.getElementById('dyn-max-parent').value),
+        maxRecruitmentsPerParent: Number(document.getElementById('dyn-max-recruit').value),
+        maxDepth: Number(document.getElementById('dyn-depth').value),
+        maxBudgetUnits: Number(document.getElementById('dyn-budget').value),
+      },
+      invitationTtlMs: Number(document.getElementById('dyn-inv-ttl').value),
+    };
+    await api('POST', '/api/formation/dynamic/settings', body);
+    toast('动态协作策略已保存');
+    await loadDynamic(false);
+  } catch (e) { toast('保存策略失败：' + e.message, true); }
+}
+async function dynRequestHelp() {
+  const msg = document.getElementById('dyn-msg');
+  const body = {
+    parentTaskId: document.getElementById('dyn-parent').value.trim(),
+    requesterId: document.getElementById('dyn-requester').value.trim(),
+    reason: document.getElementById('dyn-reason').value,
+    requiredCapabilities: dynSplit(document.getElementById('dyn-caps').value),
+    requiredTools: dynSplit(document.getElementById('dyn-tools').value),
+    taskDescription: document.getElementById('dyn-desc').value.trim(),
+    expectedOutput: document.getElementById('dyn-exp').value.trim(),
+  };
+  try {
+    const r = await api('POST', '/api/formation/dynamic/request-help', body);
+    msg.textContent = r.ok === false ? `未达成邀请：${r.code || r.error || ''}（请求 ${r.request?.status || '-'}）` : `已创建请求 ${r.request?.requestId}，状态 ${r.request?.status}${r.invitation ? '，邀请 ' + r.invitation.inviteeId : ''}`;
+    toast(r.ok === false ? '未找到可用候选' : '求助已提交');
+    await loadDynamic(false);
+  } catch (e) { msg.textContent = '发起失败：' + e.message; toast('发起求助失败：' + e.message, true); }
+}
+async function dynRespond(invitationId, response, by) {
+  try {
+    const r = await api('POST', '/api/formation/dynamic/respond-invitation', { invitationId, response, by });
+    toast(response === 'ACCEPT' ? (r.ok ? '已接受并形成临时编队' : '已响应') : (r.code === 'NEXT_CANDIDATE' ? '已拒绝，切换下一候选' : '已拒绝'));
+    await loadDynamic(false);
+  } catch (e) { toast('响应邀请失败：' + e.message, true); }
+}
+async function dynAction(path, body, okMsg) {
+  try { await api('POST', path, body); toast(okMsg); await loadDynamic(false); }
+  catch (e) { toast('操作失败：' + e.message, true); }
+}
+async function dynQuality(taskId, elId) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  try {
+    const r = await api('GET', '/api/formation/engine/result?id=' + encodeURIComponent(taskId) + '&limit=200');
+    const q = r.quality || {};
+    const f = (v) => (v === true ? '✓' : v === false ? '✗' : '未评估');
+    const btn = (key, label) => `<button class="btn small" onclick="dynQualitySet('${esc(taskId)}','${key}',true,'${esc(elId)}')">${label}✓</button><button class="btn small" onclick="dynQualitySet('${esc(taskId)}','${key}',false,'${esc(elId)}')">${label}✗</button>`;
+    el.innerHTML = `完成 ${f(q.completed)} · 产物 ${f(q.artifactExists)} · 格式 ${f(q.formatValid)} · 内容 ${f(q.contentMatchesGoal)} · 复核 ${f(q.reviewTrusted)} · 返回 ${f(q.returnedSuccess)} ${btn('formatValid', '格式')}${btn('contentMatchesGoal', '内容')}${btn('reviewTrusted', '复核')}`;
+  } catch (e) { el.textContent = '质量查询失败：' + e.message; }
+}
+async function dynQualitySet(taskId, key, val, elId) {
+  try {
+    const body = { taskId }; body[key] = val;
+    await api('POST', '/api/formation/engine/quality-evidence', body);
+    toast('质量证据已回写');
+    await dynQuality(taskId, elId);
+  } catch (e) { toast('回写失败：' + e.message, true); }
+}
+
+/* ---------------- 启动 ---------------- */
+(async function init() {
+  await loadCore();
+  renderTeamList();
+})();
+</script>
+</body>
+</html>

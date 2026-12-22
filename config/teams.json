@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "teams": [
+    {
+      "id": "basic-default",
+      "name": "基础编队（默认）",
+      "description": "默认三角色：队长 qwenwork-ui、主执行者 doubao、需求审查员 workbuddy-ui（独立审查，执行与审查不同人）",
+      "status": "template",
+      "version": 1,
+      "slots": [
+        {
+          "slotId": "s-captain",
+          "roleId": "captain",
+          "memberId": "qwenwork-ui",
+          "isCaptain": true,
+          "title": null
+        },
+        {
+          "slotId": "s-executor",
+          "roleId": "executor",
+          "memberId": "doubao",
+          "isCaptain": false,
+          "title": null
+        },
+        {
+          "slotId": "s-reviewer",
+          "roleId": "requirement-reviewer",
+          "memberId": "workbuddy-ui",
+          "isCaptain": false,
+          "title": null
+        }
+      ],
+      "rules": {
+        "allowMultiPosition": false
+      },
+      "history": [],
+      "createdAt": "2026-12-17T13:39:42.153Z",
+      "updatedAt": "2026-12-17T13:39:42.153Z"
+    }
+  ]
+}

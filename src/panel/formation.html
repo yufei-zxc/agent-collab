@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成员仓库与职位系统 · V2 阶段 1</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --panel2:#1d212b; --line:#2a3040; --text:#e6e9ef; --muted:#8c95a8; --ok:#3ecf8e; --warn:#f5a524; --err:#f31260; --accent:#6ea8fe; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:rgba(15,17,21,.92); backdrop-filter:blur(6px); border-bottom:1px solid var(--line); padding:12px 20px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:16px; font-weight:600; }
+  header .sub { color:var(--muted); font-size:12px; }
+  header a { color:var(--accent); text-decoration:none; font-size:12px; margin-left:auto; }
+  main { padding:16px 20px 60px; max-width:1400px; margin:0 auto; }
+  section { margin-bottom:28px; }
+  .sec-head { display:flex; align-items:center; gap:10px; margin:0 0 10px; }
+  .sec-head h2 { font-size:15px; margin:0; }
+  .sec-head .hint { color:var(--muted); font-size:12px; }
+  .btn { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  .btn:hover { border-color:var(--accent); }
+  .btn.primary { background:#25406b; border-color:#3a5f9e; }
+  .btn.danger { border-color:#7a2638; color:#ffb3c1; }
+  .btn.sm { padding:3px 8px; font-size:11px; }
+  .spacer { flex:1; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+  .card .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .card .name { font-weight:600; font-size:14px; }
+  .card .id { color:var(--muted); font-size:11px; font-family:Consolas,monospace; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid var(--line); color:var(--muted); }
+  .badge.connected, .badge.busy { color:#08150f; background:var(--ok); border-color:transparent; }
+  .badge.error { color:#1c0508; background:var(--err); border-color:transparent; }
+  .badge.disabled { opacity:.7; }
+  .badge.offline { background:#2a2f3a; }
+  .kv { display:flex; gap:6px; font-size:12px; color:var(--muted); }
+  .kv .k { min-width:64px; color:#6f7a90; }
+  .kv .v { color:var(--text); word-break:break-word; }
+  .caps { display:flex; gap:6px; flex-wrap:wrap; }
+  .cap { font-size:11px; background:#20293a; border:1px solid #2f3c57; color:#bcd2ff; border-radius:5px; padding:1px 6px; }
+  .actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; }
+  .roles { display:grid; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); gap:12px; }
+  .role { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:6px; }
+  .role h3 { margin:0; font-size:14px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .role .desc { color:#c7cedb; font-size:13px; }
+  .role .meta { font-size:12px; color:var(--muted); }
+  .role .meta b { color:#aeb8cb; font-weight:500; }
+  .perm { display:flex; gap:5px; flex-wrap:wrap; }
+  .perm .on { color:#08150f; background:#7fd8ab; border-radius:4px; padding:1px 6px; font-size:11px; }
+  .perm .off { color:#5e6778; border-radius:4px; padding:1px 6px; font-size:11px; border:1px solid #222836; text-decoration:line-through; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(640px, 92vw); padding:16px 18px; }
+  dialog::backdrop { background:rgba(0,0,0,.55); }
+  dialog h3 { margin:0 0 10px; font-size:15px; }
+  .field { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
+  .field label { font-size:12px; color:var(--muted); }
+  .field input[type=text], .field textarea, .field input[type=number] { background:#12151c; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; font-size:13px; }
+  .field textarea { min-height:56px; resize:vertical; }
+  .checks { display:flex; gap:10px; flex-wrap:wrap; }
+  .checks label { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text); background:#151923; border:1px solid var(--line); border-radius:6px; padding:4px 8px; cursor:pointer; }
+  .dlg-foot { display:flex; gap:8px; justify-content:flex-end; margin-top:8px; }
+  .toast { position:fixed; right:20px; bottom:20px; background:#1d2637; border:1px solid #35507a; color:#dce9ff; padding:8px 12px; border-radius:8px; font-size:13px; opacity:0; transform:translateY(8px); transition:.2s; pointer-events:none; z-index:20; max-width:420px; }
+  .toast.show { opacity:1; transform:none; }
+  .empty { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>成员仓库与职位系统</h1>
+  <span class="sub" id="meta">加载中…</span>
+  <a href="/">返回工作台 →</a>
+</header>
+<main>
+  <section>
+    <div class="sec-head">
+      <h2>成员（Agent Registry）</h2>
+      <span class="hint">来自 collab.json 真实成员 + 现探活；状态、能力不虚构</span>
+      <span class="spacer"></span>
+      <button class="btn" id="btnRefresh">刷新</button>
+    </div>
+    <div class="grid" id="agents"><span class="empty">加载中…</span></div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>职位（Role Registry）</h2>
+      <span class="hint">11 个系统预设 + 自定义职位（存 config/roles.json）</span>
+      <span class="spacer"></span>
+      <button class="btn primary" id="btnNewRole">＋ 新建职位</button>
+    </div>
+    <div class="roles" id="roles"><span class="empty">加载中…</span></div>
+  </section>
+</main>
+
+<!-- 成员描述编辑 -->
+<dialog id="dlgAgent">
+  <h3>编辑成员描述 <span class="id" id="agId"></span></h3>
+  <div class="field"><label>显示名称（留空则用配置原名称）</label><input type="text" id="agName" maxlength="40"></div>
+  <div class="field"><label>擅长领域（给队长看的文字说明）</label><textarea id="agStrengths" maxlength="500"></textarea></div>
+  <div class="field"><label>不擅长领域</label><textarea id="agWeaknesses" maxlength="500"></textarea></div>
+  <div class="field"><label>接口备注（留空则用默认类型说明）</label><input type="text" id="agIface" maxlength="500"></div>
+  <div class="field"><label>可担任职位（不勾 = 未限定）</label><div class="checks" id="agRoles"></div></div>
+  <div class="dlg-foot"><button class="btn" id="agCancel">取消</button><button class="btn primary" id="agSave">保存</button></div>
+</dialog>
+
+<!-- 职位编辑 -->
+<dialog id="dlgRole">
+  <h3 id="roleDlgTitle">新建职位</h3>
+  <div class="field"><label>职位 ID（小写字母/数字/-/_，2–40 位，创建后不改）</label><input type="text" id="rlId" maxlength="40" placeholder="例如 data-cleaner"></div>
+  <div class="field"><label>职位名称</label><input type="text" id="rlName" maxlength="40"></div>
+  <div class="field"><label>职位说明</label><input type="text" id="rlDesc" maxlength="400"></div>
+  <div class="field"><label>负责什么（必填）</label><textarea id="rlResp" maxlength="800"></textarea></div>
+  <div class="field"><label>什么情况下应该调用（必填）</label><textarea id="rlWhen" maxlength="800"></textarea></div>
+  <div class="field"><label>什么情况下不应该调用</label><textarea id="rlNotWhen" maxlength="800"></textarea></div>
+  <div class="field"><label>必需能力（逗号分隔，如 analysis, file-read）</label><input type="text" id="rlCaps" placeholder="analysis, file-read"></div>
+  <div class="field"><label>禁止执行的操作（一行一条）</label><textarea id="rlForbidden"></textarea></div>
+  <div class="field"><label>权限</label><div class="checks" id="rlPerms"></div></div>
+  <div class="dlg-foot"><button class="btn" id="rlCancel">取消</button><button class="btn primary" id="rlSave">保存</button></div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+<script>
+(function () {
+  'use strict';
+  var state = { agents: [], roles: [], editAgent: null, editRoleId: null };
+  var PERMS = [
+    ['canWriteFiles', '允许修改文件'], ['canRunCommands', '允许运行命令'], ['canCallAgents', '允许调用其他 Agent'],
+    ['canReviewOthers', '可审查其他成员'], ['canApprove', '可批准任务'], ['hasVeto', '拥有最终否决权']
+  ];
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function toast(msg, isErr) {
+    var t = $('toast'); t.textContent = msg; t.style.borderColor = isErr ? '#7a2638' : '#35507a'; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+  async function api(method, path, body) {
+    var res = await fetch(path, { method: method, headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
+    var data = null; try { data = await res.json(); } catch (e) { /* ignore */ }
+    if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+    return data;
+  }
+  function statusClass(s) { return ['connected', 'busy', 'error', 'disabled', 'offline'].indexOf(s) >= 0 ? s : 'offline'; }
+
+  async function loadAll() {
+    try {
+      var r = await Promise.all([api('GET', '/api/formation/agents'), api('GET', '/api/formation/roles')]);
+      state.agents = r[0].agents || [];
+      state.roles = r[1].roles || [];
+      $('meta').textContent = '成员 ' + state.agents.length + ' · 职位 ' + state.roles.length + ' · 探活于 ' + (r[0].probedAt || '').replace('T', ' ').slice(0, 19);
+      renderAgents(); renderRoles();
+    } catch (e) { toast('加载失败：' + e.message, true); }
+  }
+
+  function renderAgents() {
+    var box = $('agents');
+    if (!state.agents.length) { box.innerHTML = '<span class="empty">没有成员</span>'; return; }
+    box.innerHTML = state.agents.map(function (a) {
+      var caps = Object.keys(a.capabilities || {});
+      var capHtml = caps.length ? caps.map(function (k) { return '<span class="cap">' + esc(k) + ' ' + esc(a.capabilities[k]) + '</span>'; }).join('') : '<span class="empty">未声明结构化能力</span>';
+      return '<div class="card">' +
+        '<div class="top"><span class="name">' + esc(a.name) + '</span><span class="id">' + esc(a.id) + '</span>' +
+          '<span class="badge ' + statusClass(a.status) + '">' + esc(a.statusLabel || a.status) + '</span>' +
+          (a.workState ? '<span class="badge">' + esc(a.workStateLabel || a.workState) + '</span>' : '') + '</div>' +
+        '<div class="kv"><span class="k">类型</span><span class="v">' + esc(a.typeLabel || a.type) + ' · ' + esc(a.interface) + '</span></div>' +
+        (a.healthDetail ? '<div class="kv"><span class="k">探活</span><span class="v">' + esc(a.healthDetail) + '</span></div>' : '') +
+        '<div class="kv"><span class="k">能力</span><span class="v caps">' + capHtml + '</span></div>' +
+        '<div class="kv"><span class="k">擅长</span><span class="v">' + esc(a.strengths || '（未填写）') + '</span></div>' +
+        '<div class="kv"><span class="k">不擅长</span><span class="v">' + esc(a.weaknesses || '（未填写）') + '</span></div>' +
+        '<div class="kv"><span class="k">可任职位</span><span class="v">' + esc(a.allowedRoles && a.allowedRoles.length ? a.allowedRoles.join('、') : '未限定') + '</span></div>' +
+        '<div class="kv"><span class="k">负载</span><span class="v">在跑 ' + esc(a.currentLoad) + ' · 累计派单 ' + esc(a.totalAssigned) +
+          ' · 最近连接 ' + esc(a.lastConnectedAt ? a.lastConnectedAt.replace('T', ' ').slice(0, 19) : '—') + '</span></div>' +
+        '<div class="actions"><button class="btn sm" data-act="test" data-id="' + esc(a.id) + '">真实探活</button>' +
+          '<button class="btn sm" data-act="edit" data-id="' + esc(a.id) + '">编辑描述</button></div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderRoles() {
+    var box = $('roles');
+    box.innerHTML = state.roles.map(function (r) {
+      var perms = PERMS.map(function (p) {
+        var on = Boolean(r.permissions && r.permissions[p[0]]);
+        return '<span class="' + (on ? 'on' : 'off') + '">' + esc(p[1]) + '</span>';
+      }).join('');
+      var caps = (r.requiredCapabilities || []).length ? r.requiredCapabilities.map(function (c) { return '<span class="cap">' + esc(c) + '</span>'; }).join('') : '<span class="empty">无</span>';
+      var forbidden = (r.forbiddenActions || []).length ? r.forbiddenActions.join('；') : '无';
+      return '<div class="role"><h3>' + esc(r.name) + ' <span class="id">' + esc(r.id) + '</span><span class="badge">' + (r.preset ? '系统预设' : '自定义') + '</span></h3>' +
+        (r.description ? '<div class="desc">' + esc(r.description) + '</div>' : '') +
+        '<div class="meta"><b>负责：</b>' + esc(r.responsibilities) + '</div>' +
+        '<div class="meta"><b>何时调用：</b>' + esc(r.whenToUse) + '</div>' +
+        (r.whenNotToUse ? '<div class="meta"><b>不调用：</b>' + esc(r.whenNotToUse) + '</div>' : '') +
+        '<div class="meta"><b>必需能力：</b><span class="caps">' + caps + '</span></div>' +
+        '<div class="meta"><b>禁止：</b>' + esc(forbidden) + '</div>' +
+        '<div class="perm">' + perms + '</div>' +
+        (r.preset ? '' : '<div class="actions"><button class="btn sm" data-ract="edit" data-id="' + esc(r.id) + '">编辑</button><button class="btn sm danger" data-ract="del" data-id="' + esc(r.id) + '">删除</button></div>') +
+      '</div>';
+    }).join('');
+  }
+
+  $('agents').addEventListener('click', async function (ev) {
+    var btn = ev.target.closest('button[data-act]'); if (!btn) return;
+    var id = btn.getAttribute('data-id'); var a = state.agents.find(function (x) { return x.id === id; }); if (!a) return;
+    if (btn.getAttribute('data-act') === 'test') {
+      btn.disabled = true; btn.textContent = '探活中…';
+      try {
+        var res = await api('POST', '/api/formation/agents/test', { id: id });
+        toast((res.ok ? '连通：' : '未连通：') + id + ' → ' + (res.status || '') + (res.detail ? '（' + res.detail + '）' : ''), !res.ok);
+        await loadAll();
+      } catch (e) { toast('探活失败：' + e.message, true); btn.disabled = false; btn.textContent = '真实探活'; }
+    } else if (btn.getAttribute('data-act') === 'edit') {
+      state.editAgent = id; $('agId').textContent = id;
+      $('agName').value = a.name && a.name !== id ? a.name : '';
+      $('agStrengths').value = a.strengths || '';
+      $('agWeaknesses').value = a.weaknesses || '';
+      $('agIface').value = a.interface && a.interface.indexOf('（CDP') < 0 ? a.interface : '';
+      $('agRoles').innerHTML = state.roles.map(function (r) {
+        var on = Array.isArray(a.allowedRoles) && a.allowedRoles.indexOf(r.id) >= 0;
+        return '<label><input type="checkbox" value="' + esc(r.id) + '"' + (on ? ' checked' : '') + '><span>' + esc(r.name) + '</span></label>';
+      }).join('');
+      $('dlgAgent').showModal();
+    }
+  });
+  $('agCancel').addEventListener('click', function () { $('dlgAgent').close(); });
+  $('agSave').addEventListener('click', async function () {
+    var picked = Array.prototype.slice.call($('agRoles').querySelectorAll('input:checked')).map(function (i) { return i.value; });
+    try {
+      await api('POST', '/api/formation/agents/profile', {
+        id: state.editAgent, displayName: $('agName').value, strengths: $('agStrengths').value,
+        weaknesses: $('agWeaknesses').value, interfaceNote: $('agIface').value, allowedRoles: picked
+      });
+      $('dlgAgent').close(); toast('已保存成员描述'); await loadAll();
+    } catch (e) { toast('保存失败：' + e.message, true); }
+  });
+
+  function openRoleDialog(role) {
+    state.editRoleId = role ? role.id : null;
+    $('roleDlgTitle').textContent = role ? '编辑职位：' + role.name : '新建职位';
+    $('rlId').value = role ? role.id : ''; $('rlId').disabled = Boolean(role);
+    $('rlName').value = role ? role.name : '';
+    $('rlDesc').value = role ? (role.description || '') : '';
+    $('rlResp').value = role ? (role.responsibilities || '') : '';
+    $('rlWhen').value = role ? (role.whenToUse || '') : '';
+    $('rlNotWhen').value = role ? (role.whenNotToUse || '') : '';
+    $('rlCaps').value = role ? (role.requiredCapabilities || []).join(', ') : '';
+    $('rlForbidden').value = role ? (role.forbiddenActions || []).join('\n') : '';
+    $('rlPerms').innerHTML = PERMS.map(function (p) {
+      var on = role && role.permissions && role.permissions[p[0]];
+      return '<label><input type="checkbox" data-perm="' + p[0] + '"' + (on ? ' checked' : '') + '><span>' + esc(p[1]) + '</span></label>';
+    }).join('');
+    $('dlgRole').showModal();
+  }
+  $('btnNewRole').addEventListener('click', function () { openRoleDialog(null); });
+  $('rlCancel').addEventListener('click', function () { $('dlgRole').close(); });
+  $('rlSave').addEventListener('click', async function () {
+    var permissions = {};
+    Array.prototype.slice.call($('rlPerms').querySelectorAll('input[data-perm]')).forEach(function (i) { permissions[i.getAttribute('data-perm')] = i.checked; });
+    var body = {
+      id: $('rlId').value.trim().toLowerCase(), name: $('rlName').value, description: $('rlDesc').value,
+      responsibilities: $('rlResp').value, whenToUse: $('rlWhen').value, whenNotToUse: $('rlNotWhen').value,
+      requiredCapabilities: $('rlCaps').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+      forbiddenActions: $('rlForbidden').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean),
+      permissions: permissions
+    };
+    try { await api('POST', '/api/formation/roles', body); $('dlgRole').close(); toast('职位已保存'); await loadAll(); }
+    catch (e) { toast('保存失败：' + e.message, true); }
+  });
+
+  $('roles').addEventListener('click', async function (ev) {
+    var btn = ev.target.closest('button[data-ract]'); if (!btn) return;
+    var id = btn.getAttribute('data-id'); var role = state.roles.find(function (r) { return r.id === id; }); if (!role) return;
+    if (btn.getAttribute('data-ract') === 'edit') openRoleDialog(role);
+    else if (btn.getAttribute('data-ract') === 'del') {
+      if (!confirm('删除自定义职位「' + role.name + '」？')) return;
+      try { await api('DELETE', '/api/formation/roles?id=' + encodeURIComponent(id)); toast('已删除'); await loadAll(); }
+      catch (e) { toast('删除失败：' + e.message, true); }
+    }
+  });
+  $('btnRefresh').addEventListener('click', loadAll);
+  loadAll();
+})();
+</script>
+</body>
+</html>

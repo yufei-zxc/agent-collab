@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "agentId": "workbuddy-ui",
+  "name": "WorkBuddy",
+  "description": "本地桌面端代码审查与文档整理成员（CDP 9223，积分余额需人工核对）",
+  "version": "1.0.0",
+  "kind": "workbuddy",
+  "transport": {
+    "type": "cdp",
+    "endpoint": "http://127.0.0.1:9223"
+  },
+  "ioModes": {
+    "input": ["text/plain", "text/markdown"],
+    "output": ["text/markdown", "application/json", "file-artifact"]
+  },
+  "tags": ["desktop", "cdp-9223", "reviewer"]
+}

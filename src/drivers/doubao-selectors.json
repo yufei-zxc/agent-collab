@@ -1,0 +1,28 @@
+{
+  "$comment": "豆包客户端 CDP 选择器与等待参数。P0 实测（2026-12-04）确认的稳定锚点，UI 改版时只改这里，不改 driver 代码。",
+  "version": 1,
+  "endpoint": "http://127.0.0.1:9222",
+  "target": {
+    "type": "page",
+    "urlIncludes": ["doubao-chat/chat"]
+  },
+  "chat": {
+    "inputSelector": ".ProseMirror",
+    "sendButton": { "ariaLabel": "发送" },
+    "workingMarkers": ["正在工作中", "生成中", "执行中", "正在执行"],
+    "doneMarkers": ["共用时", "已完成", "耗时"],
+    "envButton": { "text": "本地电脑", "testId": "chat_input_action_mode" },
+    "permissionButton": { "ariaLabel": "全部允许", "text": "全部允许" },
+    "newTaskButton": { "text": "新工作任务" },
+    "workTab": { "text": "工作" }
+  },
+  "timing": {
+    "afterClickMs": 1200,
+    "afterInsertMs": 400,
+    "afterSendMs": 2000,
+    "pollIntervalMs": 3000,
+    "hardTimeoutMs": 600000,
+    "inputWaitMs": 10000,
+    "inputPollMs": 500
+  }
+}

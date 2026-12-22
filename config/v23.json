@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "invitationPolicy": {
+    "autoAccept": false,
+    "autoAcceptRiskLevels": ["low"],
+    "forbiddenRiskLevels": []
+  },
+  "policy": {
+    "maxCollaboratorsPerRequest": 1,
+    "maxCollaboratorsPerParent": 3,
+    "maxRecruitmentsPerParent": 3,
+    "maxDepth": 2,
+    "maxBudgetUnits": 20,
+    "defaultTtlMs": 1800000
+  },
+  "invitationTtlMs": 60000,
+  "subtaskTimeoutMs": 300000,
+  "maxAutoRequestsPerTask": 2
+}

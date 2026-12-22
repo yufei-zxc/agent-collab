@@ -1,0 +1,1801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会议厅 · 公开时间线</title>
+<script>
+// 先落主题再绘制，避免刷新时闪一下默认色
+try { document.documentElement.dataset.theme = localStorage.getItem('agent-collab-theme') || 'dark'; } catch {}
+</script>
+<style>
+  :root {
+    --bg: #191820; --panel: #25222e; --panel-2: #2d2a38;
+    --line: #3b3748; --line-2: #4d4860;
+    --text: #f2f0f7; --muted: #aaa4bb; --dim: #756f82;
+    --accent: #a78bfa; --accent-text: #1a1230;
+    --accent-bg: #2e2340; --accent-line: #55417d;
+    --ok: #2dd4bf; --warn: #e8b862; --bad: #f2839c;
+    --ok-bg: #12332e; --ok-line: #1f5a50; --ok-text: #7ee7d6;
+    --warn-bg: #332710; --warn-line: #6b5220; --warn-text: #f5d588;
+    --bad-bg: #331a21; --bad-line: #6b2e3c; --bad-text: #ffb3c1;
+    --hover: #312d3e; --active: #382f4d;
+    --manual-bg: #211d2a; --manual-line: #4d4860; --manual-prompt: #17141d;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --font-ui: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  :root[data-theme="forest"] {
+    --bg: #0b1411; --panel: #101d18; --panel-2: #15251f;
+    --line: #1f342c; --line-2: #2c4a3f;
+    --text: #e4f0ea; --muted: #94a89e; --dim: #657a70;
+    --accent: #2dd4bf; --accent-text: #05221d;
+    --hover: #172a23; --active: #193229;
+    --manual-bg: #0d1b16; --manual-line: #1e3a30; --manual-prompt: #0a1512;
+  }
+  :root[data-theme="dusk"] {
+    --bg: #120f18; --panel: #1a1622; --panel-2: #211b2b;
+    --line: #30283b; --line-2: #453858;
+    --text: #ece8f3; --muted: #a29aad; --dim: #6c6478;
+    --accent: #a78bfa; --accent-text: #160f26;
+    --hover: #241d30; --active: #2a2138;
+    --manual-bg: #181322; --manual-line: #3b2d4e; --manual-prompt: #100c18;
+  }
+:root[data-theme="graphite"] {
+    --bg: #0f1115; --panel: #16181d; --panel-2: #222429;
+    --line: #3b3d42; --line-2: #595b5f;
+    --text: #e6e8eb; --muted: #8b929e; --dim: #5f6672;
+    --accent: #4c8dff; --accent-text: #0b1424;
+    --accent-bg: #1f3a63; --accent-line: #3664b1;
+    --ok: #3fb950; --ok-bg: #12210f; --ok-line: #386639; --ok-text: #7ee787;
+    --warn: #d29922; --warn-bg: #241d0c; --warn-line: #67521f; --warn-text: #e3b341;
+    --bad: #f85149; --bad-bg: #2a1414; --bad-line: #753835; --bad-text: #ff7b72;
+    --hover: #27292d; --active: #212f4a;
+    --manual-bg: #121419; --manual-line: #595b5f; --manual-prompt: #0a0b0e;
+  }
+  :root[data-theme="indigo"] {
+    --bg: #0b0f1a; --panel: #121829; --panel-2: #1f2535;
+    --line: #393e4e; --line-2: #565c6a;
+    --text: #e8ecf5; --muted: #98a3bd; --dim: #5d6884;
+    --accent: #38bdf8; --accent-text: #081a23;
+    --accent-bg: #0c2c44; --accent-line: #22759e;
+    --ok: #34d399; --ok-bg: #0c2a24; --ok-line: #2e6c57; --ok-text: #6ee7b7;
+    --warn: #fbbf24; --warn-bg: #2b210b; --warn-line: #745f22; --warn-text: #fcd34d;
+    --bad: #fb7185; --bad-bg: #2e1220; --bad-line: #764552; --bad-text: #fda4af;
+    --hover: #232939; --active: #1a3952;
+    --manual-bg: #0e1321; --manual-line: #565c6a; --manual-prompt: #070a11;
+  }
+  :root[data-theme="amber"] {
+    --bg: #14110f; --panel: #1c1816; --panel-2: #292522;
+    --line: #423e3b; --line-2: #605b58;
+    --text: #efe9e3; --muted: #a89a8c; --dim: #766a5f;
+    --accent: #fb923c; --accent-text: #231408;
+    --accent-bg: #33200c; --accent-line: #975924;
+    --ok: #4ade80; --ok-bg: #12261a; --ok-line: #3b6c4d; --ok-text: #86efac;
+    --warn: #facc15; --warn-bg: #2a2208; --warn-line: #74651e; --warn-text: #fde047;
+    --bad: #f87171; --bad-bg: #2e1614; --bad-line: #764847; --bad-text: #fca5a5;
+    --hover: #2d2926; --active: #49301e;
+    --manual-bg: #181412; --manual-line: #605b58; --manual-prompt: #0d0b0a;
+  }
+  :root[data-theme="terminal"] {
+    --bg: #07090a; --panel: #0d1112; --panel-2: #191e1e;
+    --line: #313737; --line-2: #4e5454;
+    --text: #d7e3e0; --muted: #7f9c95; --dim: #4d6b64;
+    --accent: #5eead4; --accent-text: #0d211e;
+    --accent-bg: #0a2a28; --accent-line: #348a7e;
+    --ok: #4ade80; --ok-bg: #0c2419; --ok-line: #376b4c; --ok-text: #86efac;
+    --warn: #fde047; --warn-bg: #262209; --warn-line: #726a36; --warn-text: #fef08a;
+    --bad: #f87171; --bad-bg: #2b1414; --bad-line: #744747; --bad-text: #fca5a5;
+    --hover: #1d2222; --active: #1d3c39;
+    --manual-bg: #0a0d0e; --manual-line: #4e5454; --manual-prompt: #050607;
+  }
+  :root[data-theme="contrast"] {
+    --bg: #000000; --panel: #0a0a0a; --panel-2: #191919;
+    --line: #363636; --line-2: #585858;
+    --text: #ffffff; --muted: #d4d4d4; --dim: #a3a3a3;
+    --accent: #6cb6ff; --accent-text: #0f1924;
+    --accent-bg: #06182e; --accent-line: #396797;
+    --ok: #56d364; --ok-bg: #05140a; --ok-line: #2f5e36; --ok-text: #7ee787;
+    --warn: #e3b341; --warn-bg: #1f1600; --warn-line: #685429; --warn-text: #f0c674;
+    --bad: #ff7b72; --bad-bg: #1f0a08; --bad-line: #6d3d39; --bad-text: #ff9c94;
+    --hover: #1e1e1e; --active: #1e2c3b;
+    --manual-bg: #050505; --manual-line: #585858; --manual-prompt: #000000;
+  }
+  :root[data-theme="paper"] {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f4f4f4;
+    --line: #dadbdb; --line-2: #babbbc;
+    --text: #1a1d21; --muted: #5a6470; --dim: #8a94a0;
+    --accent: #2563eb; --accent-text: #ffffff;
+    --accent-bg: #dbeafe; --accent-line: #80a7f5;
+    --ok: #15803d; --ok-bg: #dcfce7; --ok-line: #96c1a6; --ok-text: #14532d;
+    --warn: #b45309; --warn-bg: #fef3c7; --warn-line: #d1ae88; --warn-text: #7c2d12;
+    --bad: #b91c1c; --bad-bg: #fee2e2; --bad-line: #d29d9d; --bad-text: #7f1d1d;
+    --hover: #f1f1f2; --active: #d3e0fb;
+    --manual-bg: #fafbfc; --manual-line: #babbbc; --manual-prompt: #ebecee;
+    --shadow-panel: 0 1px 0 rgba(255,255,255,.7) inset, 0 14px 36px rgba(15,23,42,.08);
+    --shadow-card: 0 6px 18px rgba(15,23,42,.06);
+    --shadow-pop: 0 18px 48px rgba(15,23,42,.16);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.6 var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    display: flex; flex-direction: column;
+  }
+  [hidden] { display: none !important; }
+  code, .mono { font-family: var(--mono); font-size: 12px; }
+
+  header {
+    display: flex; align-items: center; gap: 12px; flex: none;
+    height: 48px; padding: 0 16px;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0; font-size: 14px; font-weight: 600; flex: none; white-space: nowrap; }
+  header .sep { color: var(--dim); flex: none; }
+  header .spacer { flex: 1; min-width: 4px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 12px; flex: none; }
+  header a:hover { color: var(--text); }
+  .btn {
+    background: transparent; color: var(--muted); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 10px; font: 12px var(--font-ui); cursor: pointer;
+    white-space: nowrap; flex: none;
+  }
+  .btn:hover { color: var(--text); border-color: var(--line-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); color: var(--accent-text); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .pill {
+    font-size: 11px; padding: 1px 8px; border-radius: 9px;
+    border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+  }
+  .pill.ok { color: var(--ok-text); border-color: var(--ok-line); background: var(--ok-bg); }
+  .pill.warn { color: var(--warn-text); border-color: var(--warn-line); background: var(--warn-bg); }
+  .pill.bad { color: var(--bad-text); border-color: var(--bad-line); background: var(--bad-bg); }
+  .pill.idle { color: var(--dim); }
+
+  #stage {
+    flex: 1; min-height: 0; display: grid;
+    grid-template-columns: 320px minmax(480px, 1fr);
+    gap: 12px; padding: 12px 16px;
+  }
+  .pane {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .pane-head {
+    display: flex; align-items: center; gap: 8px; padding: 9px 12px; flex: none;
+    border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600;
+    color: var(--muted); text-transform: uppercase; letter-spacing: .8px;
+  }
+  .pane-head .count {
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 0 7px; font-size: 11px; color: var(--text); letter-spacing: 0; text-transform: none;
+  }
+  .pane-head .spacer { flex: 1; }
+  .pane-body { padding: 0; overflow: auto; min-height: 0; flex: 1; }
+  .empty { padding: 24px 16px; text-align: center; color: var(--dim); }
+
+  .room {
+    padding: 10px 12px; border-bottom: 1px solid var(--line);
+    cursor: pointer; transition: background .12s;
+  }
+  .room:last-child { border-bottom: 0; }
+  .room:hover { background: var(--hover); }
+  .room.active { background: var(--active); box-shadow: inset 2px 0 0 var(--accent); }
+  .room .topic {
+    font-weight: 600; margin-bottom: 5px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .room .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 11px; }
+  .room .names { margin-top: 4px; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .roombrief { padding: 12px; border-bottom: 1px solid var(--line); flex: none; }
+  .roombrief .t { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .roombrief .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+
+  /* 席位：固定 5 个位置，有人显示「名字 + 职位」，没人写「缺席」 */
+  .seats {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+    padding: 10px 12px; border-bottom: 1px solid var(--line); flex: none;
+  }
+  .seat {
+    min-width: 0; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--panel-2);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .seat .no { font: 10.5px var(--mono); color: var(--dim); }
+  .seat .nm { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seat .ti { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seat.absent { border-style: dashed; background: transparent; }
+  .seat.absent .nm { color: var(--dim); font-weight: 500; }
+  .seat.absent .ti { color: var(--dim); }
+
+  .manual { padding: 12px; border-bottom: 1px solid var(--line); background: var(--manual-bg); flex: none; }
+  .manual-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+  .manual-head strong { color: var(--ok-text); }
+  .manual-prompt {
+    max-height: 180px; overflow: auto; margin: 0 0 8px; padding: 8px 10px;
+    background: var(--manual-prompt); border: 1px solid var(--manual-line); border-radius: 6px;
+    color: var(--muted); font: 11.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word;
+  }
+  .manual textarea {
+    width: 100%; min-height: 74px; resize: vertical; padding: 8px 10px;
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line-2);
+    border-radius: 6px; font: 13px/1.6 var(--font-ui);
+  }
+  .manual textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  .manual-actions { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+  .manual-actions button {
+    background: var(--accent); color: var(--accent-text); border: 0; border-radius: 6px;
+    padding: 5px 12px; font: 12px var(--font-ui); cursor: pointer; font-weight: 600;
+  }
+  .manual-actions button:disabled { opacity: .5; cursor: default; }
+  .manual-actions .msg { color: var(--muted); font-size: 12px; }
+  .manual-actions .msg.bad { color: var(--bad-text); }
+  .chair-bar {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    padding: 9px 12px; border-bottom: 1px solid var(--line); flex: none;
+    background: linear-gradient(90deg, rgba(212,175,55,.12), transparent 60%);
+  }
+  .chair-bar[hidden] { display: none; }
+  .chair-bar .cb-tag { color: #d4af37; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+  .chair-bar input {
+    flex: 1 1 240px; min-width: 140px; padding: 6px 9px; font-size: 13px;
+    background: var(--manual-prompt); color: var(--fg);
+    border: 1px solid var(--manual-line); border-radius: 6px;
+  }
+  .chair-bar input:focus { outline: none; border-color: #d4af37; box-shadow: 0 0 0 3px rgba(212,175,55,.18); }
+  .chair-bar button {
+    padding: 6px 14px; font-size: 13px; cursor: pointer; white-space: nowrap;
+    color: #241d05; background: #d4af37; border: 1px solid #b8952a; border-radius: 6px; font-weight: 600;
+  }
+  .chair-bar button:hover:not(:disabled) { background: #e2bf46; }
+  .chair-bar button:disabled { opacity: .45; cursor: not-allowed; }
+  .chair-bar .msg { color: var(--muted); font-size: 12px; }
+  .chair-bar .msg.bad { color: var(--bad-text); }
+
+  .tl { padding: 8px 12px; }
+  .ev {
+    display: grid; grid-template-columns: 46px 1fr; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid var(--line);
+  }
+  .ev:last-child { border-bottom: 0; }
+  .ev .seq { color: var(--dim); font-family: var(--mono); font-size: 11px; padding-top: 2px; }
+  .ev .head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .ev .type { font-family: var(--mono); font-size: 11.5px; color: var(--accent); }
+  .ev .who { color: var(--text); font-size: 12px; font-weight: 600; }
+  .ev .when { color: var(--dim); font-size: 11px; margin-left: auto; }
+  .ev .body { margin-top: 3px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+  .ev .body.dim { color: var(--muted); font-size: 12px; }
+  .ev.speech .body { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+
+  #banner {
+    padding: 8px 16px; flex: none; font-size: 12.5px;
+    background: var(--bad-bg); border-bottom: 1px solid var(--bad-line); color: var(--bad-text);
+  }
+  #banner.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+
+  /* 建房弹层 */
+  #create-mask {
+    position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal {
+    width: min(680px, 100%); max-height: 90vh; overflow: auto;
+    background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px;
+    box-shadow: 0 18px 60px rgba(0,0,0,.45); padding: 18px 20px;
+  }
+  .modal h2 { margin: 0 0 14px; font-size: 16px; }
+  .modal label { display: block; margin-bottom: 12px; color: var(--muted); font-size: 12px; }
+  .modal label > span { display: block; margin-bottom: 4px; }
+  .modal input, .modal textarea, .modal select {
+    width: 100%; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 9px;
+    font: 13px/1.5 var(--font-ui);
+  }
+  .modal textarea { min-height: 72px; resize: vertical; }
+  .modal input:focus, .modal textarea:focus, .modal select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  .modal .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .members-head { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; color: var(--muted); font-size: 12px; }
+  /* 标签和收尾列都不许折行：上一版「成员（2–5 人）」被挤成两行、「常设」竖着排 */
+  .members-head #new-members-label { white-space: nowrap; }
+  .members-head .hint { color: var(--dim); font-size: 11px; flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .members-head .spacer { flex: 0 0 auto; }
+  #new-members { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .member-row { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(100px, 1fr) minmax(150px, 1.2fr) minmax(150px, 1.2fr) auto auto; gap: 8px; align-items: center; }
+  .member-row .m-sum { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .member-row .m-sum input { margin: 0; }
+  .member-row .m-del { background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; cursor: pointer; white-space: nowrap; }
+  .member-row .m-del:hover { color: var(--bad-text); border-color: var(--bad-line); }
+  .modal-actions { display: flex; gap: 10px; align-items: center; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
+  .modal-actions .msg { margin-right: auto; color: var(--muted); font-size: 12px; }
+  .modal-actions .msg.bad { color: var(--bad-text); }
+  /* 会议形式：一行三张卡，选中的是 accent 边 + 淡底；面板建不了的形式带「命令行」标并置灰 */
+  .format-label { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+  #new-formats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+  /* 窄屏（手机/半屏窗口）三列会挤成一条条，改成竖排 */
+  @media (max-width: 560px) { #new-formats { grid-template-columns: 1fr; } }
+  .format-card {
+    display: grid; gap: 2px; text-align: left; padding: 9px 10px; cursor: pointer;
+    background: var(--panel-2); color: var(--text); font: 12px/1.45 var(--font-ui);
+    border: 1px solid var(--line-2); border-radius: 8px;
+    transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  }
+  .format-card strong { font-size: 13px; }
+  .format-card small { color: var(--muted); font-size: 11px; }
+  .format-card .fc-badge { justify-self: start; margin-top: 2px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); font-size: 10px; }
+  .format-card[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .format-card:disabled { opacity: .6; cursor: not-allowed; }
+  .format-desc { margin: 0 0 12px; color: var(--dim); font-size: 11.5px; line-height: 1.6; }
+  .field-hint { display: block; margin-top: 3px; color: var(--dim); font-size: 11px; font-style: normal; }
+  /* 直聊没有收尾人，收尾那列整体收起 */
+  #new-members.no-sum .m-sum { display: none; }
+
+  @media (max-width: 760px) {
+    header { gap: 8px; padding: 0 10px; overflow-x: auto; }
+    header .pill:not(#conn) { display: none; }
+    header a { display: none; }
+    #stage {
+      grid-template-columns: 1fr;
+      grid-template-rows: minmax(120px, 28vh) minmax(0, 1fr);
+      padding: 10px;
+    }
+  }
+
+  /* ============================================================
+     v4：会议厅第二轮视觉升级
+     重点：顶栏分组、窄屏单列、时间线卡片化、正文可读宽度。
+     ============================================================ */
+  :root {
+    --shadow-panel: 0 1px 0 rgba(255,255,255,.035) inset, 0 14px 36px rgba(7,5,14,.20);
+    --shadow-card: 0 6px 18px rgba(7,5,14,.16);
+    --shadow-pop: 0 18px 48px rgba(7,5,14,.36);
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  body {
+    background:
+      radial-gradient(1100px 560px at 12% -12%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 62%),
+      radial-gradient(820px 480px at 104% -6%, color-mix(in srgb, var(--ok) 5%, transparent), transparent 58%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--line-2) 72%, transparent);
+    border: 3px solid transparent; border-radius: 999px; background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 55%, transparent); background-clip: padding-box; }
+
+  header {
+    position: relative; height: auto; min-height: 60px; padding: 8px 18px; gap: 14px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    box-shadow: 0 1px 0 rgba(255,255,255,.025); overflow: visible;
+  }
+  header::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--ok) 55%, transparent) 42%, transparent 82%);
+    opacity: .55;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    color: var(--accent-text); font-weight: 800; font-size: 14px; letter-spacing: -.5px;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--ok) 72%, var(--accent)));
+    box-shadow: 0 6px 16px var(--accent-soft), 0 1px 0 rgba(255,255,255,.28) inset;
+    flex: none;
+  }
+  .brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.15; }
+  .brand-text h1 { font-size: 14px; letter-spacing: .2px; }
+  .brand-text .meta { color: var(--dim); font-size: 10.5px; white-space: nowrap; }
+  header .head-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  header .head-actions .btn { height: 30px; display: inline-flex; align-items: center; justify-content: center; padding: 0 11px; font-size: 12px; }
+  header .head-actions a { display: inline-flex; align-items: center; height: 30px; padding: 0 4px; }
+
+  #stage {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 10px; padding: 10px 14px; min-width: 0; overflow: auto;
+  }
+  .pane {
+    min-width: 0; border-radius: 12px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(255,255,255,.035), transparent 110px), var(--panel);
+    box-shadow: var(--shadow-panel);
+  }
+  .pane-head { border-bottom-color: color-mix(in srgb, var(--line) 78%, transparent); }
+  .pane-head::before {
+    content: ''; width: 3px; height: 11px; border-radius: 2px; flex: none;
+    background: linear-gradient(180deg, var(--accent), var(--ok)); opacity: .9;
+  }
+  .pane-body { min-width: 0; scrollbar-gutter: stable; }
+  .room { position: relative; padding: 11px 12px 10px 14px; }
+  .room::before {
+    content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px; border-radius: 2px;
+    background: transparent; transition: background .15s ease;
+  }
+  .room:hover::before { background: var(--line-2); }
+  .room.active { box-shadow: none; background: linear-gradient(90deg, var(--active), color-mix(in srgb, var(--active) 62%, transparent)); }
+  .room.active::before { background: var(--accent); box-shadow: 0 0 12px var(--accent-soft); }
+  .room .topic { line-height: 1.45; }
+  .room .meta { margin-top: 2px; }
+  .room .names { color: var(--dim); }
+
+  .roombrief {
+    background: color-mix(in srgb, var(--panel-2) 42%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--line) 82%, transparent);
+  }
+  .roombrief .t { line-height: 1.45; letter-spacing: .1px; }
+  .tl { padding: 10px 16px 26px; }
+  .ev {
+    grid-template-columns: 38px minmax(0, 1fr); gap: 12px; padding: 12px 0;
+    border-bottom-color: color-mix(in srgb, var(--line) 72%, transparent);
+  }
+  .ev .seq {
+    justify-self: start; min-width: 28px; text-align: center; padding: 1px 5px;
+    color: var(--muted); background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 999px; font-size: 10.5px; line-height: 1.45;
+  }
+  .ev .head { gap: 7px; }
+  .ev .type {
+    font-size: 10.5px; color: var(--accent); background: var(--accent-soft);
+    border: 1px solid var(--accent-line); border-radius: 5px; padding: 1px 5px;
+  }
+  .ev .who { font-size: 12.5px; }
+  .ev .when { font-size: 10.5px; }
+  .ev .body { max-width: 78ch; font-size: 12.5px; line-height: 1.75; }
+  .ev.speech .body {
+    margin-top: 7px; padding: 12px 14px; border-radius: 10px;
+    background: linear-gradient(180deg, rgba(255,255,255,.026), transparent 70px), var(--panel-2);
+    box-shadow: var(--shadow-card);
+  }
+  #timeline { scroll-behavior: smooth; }
+  /* 本次产物：时间线下方的常驻条。max-height 挡住「一轮九份发言」把时间线挤没的情况。 */
+  .room-art {
+    flex: none; max-height: 34%; overflow: auto;
+    border-top: 1px solid var(--line); background: var(--panel-2);
+    padding: 10px 14px;
+  }
+  .room-art h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .room-art ul { list-style: none; margin: 0; padding: 0; }
+  .room-art li {
+    display: grid; grid-template-columns: minmax(88px, auto) minmax(0, 1fr) auto auto auto;
+    gap: 8px; align-items: baseline; padding: 3px 0; font-size: 12px;
+  }
+  .room-art li .nm { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .room-art li a { color: var(--accent-text, var(--accent)); text-decoration: none; white-space: nowrap; }
+  .room-art li a:hover { text-decoration: underline; }
+  @media (max-width: 900px) { .room-art { max-height: 26%; } .room-art li { grid-template-columns: minmax(72px, auto) minmax(0, 1fr) auto auto; } .room-art li .fp { display: none; } }
+  .manual { background: linear-gradient(180deg, rgba(255,255,255,.025), transparent 100px), var(--manual-bg); }
+  .manual-prompt { border-radius: 8px; }
+  .manual textarea:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .modal { box-shadow: var(--shadow-pop); }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  @media (max-width: 900px) {
+    header { padding: 8px 14px; gap: 10px; }
+    #stage {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(108px, 24vh) minmax(0, 1fr);
+      padding: 8px; gap: 8px;
+    }
+    #stage > aside.pane { min-height: 0; }
+    #stage > section.pane { min-height: 0; }
+    .seats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    header { min-height: 0; flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+    .brand { flex: 1 1 auto; }
+    .head-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; margin-left: 0; }
+    .head-actions .btn { flex: 0 1 auto; }
+    #stage { grid-template-rows: minmax(96px, 22vh) minmax(0, 1fr); }
+    .roombrief { padding: 10px 12px; }
+    .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 8px 10px; }
+    .member-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .member-row .m-driver { grid-column: 1 / -1; }
+    .member-row .m-del { grid-column: 1 / -1; justify-self: start; }
+    .tl { padding: 8px 10px 20px; }
+    .ev {
+      display: block; padding: 10px 12px 11px; margin-bottom: 8px;
+      border: 1px solid var(--line); border-radius: 10px;
+      background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 60px), var(--panel);
+    }
+    .ev .seq { display: inline-block; min-width: 0; margin: 0 6px 2px 0; padding: 0 5px; font-size: 10px; }
+    .ev .head { display: flex; align-items: baseline; flex-wrap: wrap; }
+    .ev .when { margin-left: auto; width: auto; }
+    .ev .body { margin-top: 6px; font-size: 12.5px; line-height: 1.72; max-width: none; overflow-wrap: anywhere; }
+    .ev.speech .body { padding: 10px 12px; }
+  }
+  @media (max-width: 420px) {
+    .ev { padding: 9px 10px 10px; }
+    .ev .seq { font-size: 9.5px; }
+    .brand-text .meta { font-size: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+
+  /* ============================================================
+     v5：第三轮细化（2026-12-07）
+     依据：sessions/20261207071415391-ui3-workbench/artifacts/UI-第三轮细化方案-20261207.md
+     只做覆盖式新增：8 个新 token + 按钮分级 + 版块形状 + 可爱细节。
+     不改 DOM 结构、类名、接口、SSE、主题键与断点。
+     ============================================================ */
+  :root {
+    --deco: #c4b5fd;
+    --deco-soft: color-mix(in srgb, var(--deco) 12%, transparent);
+    --surface-3: #211e29;
+    --edge: #332f3e;
+    --ring: color-mix(in srgb, var(--accent) 62%, transparent);
+    --r-xs: 4px;
+    --r-pill: 999px;
+    --ease: 140ms cubic-bezier(.2,.7,.2,1);
+  }
+  :root[data-theme="graphite"] {
+    --deco: #8ab4ff; --deco-soft: color-mix(in srgb, var(--deco) 12%, transparent);
+    --surface-3: #1a1c21; --edge: #31343a;
+    --ring: color-mix(in srgb, var(--accent) 66%, transparent);
+    --r-xs: 4px; --ease: 140ms cubic-bezier(.2,.7,.2,1);
+  }
+  :root[data-theme="indigo"] {
+    --deco: #7dd3fc; --deco-soft: color-mix(in srgb, var(--deco) 12%, transparent);
+    --surface-3: #161d30; --edge: #303648;
+    --ring: color-mix(in srgb, var(--accent) 64%, transparent);
+    --r-xs: 5px; --ease: 150ms cubic-bezier(.2,.7,.2,1);
+  }
+  :root[data-theme="amber"] {
+    --deco: #fdba74; --deco-soft: color-mix(in srgb, var(--deco) 12%, transparent);
+    --surface-3: #221d1a; --edge: #38332f;
+    --ring: color-mix(in srgb, var(--accent) 64%, transparent);
+    --r-xs: 6px; --ease: 160ms cubic-bezier(.2,.7,.2,1);
+  }
+  :root[data-theme="terminal"] {
+    --deco: #99f6e4; --deco-soft: color-mix(in srgb, var(--deco) 10%, transparent);
+    --surface-3: #0a0e0f; --edge: #262d2d;
+    --ring: color-mix(in srgb, var(--accent) 60%, transparent);
+    --r-xs: 2px; --ease: 120ms linear;
+  }
+  :root[data-theme="contrast"] {
+    --deco: var(--accent); --deco-soft: transparent;
+    --surface-3: #101010; --edge: #3a3a3a;
+    --ring: #ffffff; --r-xs: 2px; --ease: 0s;
+  }
+  :root[data-theme="paper"] {
+    --deco: #3b82f6; --deco-soft: color-mix(in srgb, var(--deco) 10%, transparent);
+    --surface-3: #eaedf2; --edge: #e5e7eb;
+    --ring: color-mix(in srgb, var(--accent) 45%, transparent);
+    --r-xs: 8px; --ease: 180ms cubic-bezier(.2,.8,.2,1);
+  }
+
+  /* ---- 顶栏底边 1px 与品牌标记：装饰色与强调色同色相 ---- */
+  header::after {
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--deco) 55%, transparent) 42%, transparent 82%);
+  }
+  .brand-mark { background: linear-gradient(135deg, var(--accent), var(--deco)); }
+  .pane-head::before { background: linear-gradient(180deg, var(--accent), var(--deco)); }
+
+  /* ---- 房间列表行：选中竖条发光换成 deco ---- */
+  .room.active::before { background: var(--accent); box-shadow: 0 0 12px var(--deco-soft); }
+
+  /* ---- 席位卡：内容卡；缺席虚线；本人下边 2px + 「你」标记 ---- */
+  .seat { border-color: var(--edge); background: var(--surface-3); }
+  .seat.absent { border-style: dashed; background: transparent; }
+  .seat .no { font-variant-numeric: tabular-nums; }
+  .seat.self { border-bottom: 2px solid var(--accent); }
+  .seat.self::after {
+    content: '你'; align-self: flex-end; margin-top: -2px;
+    font-size: 9px; line-height: 1.4; padding: 0 5px;
+    border: 1px solid var(--accent-line); border-radius: var(--r-pill);
+    color: var(--accent); background: var(--accent-bg);
+  }
+
+  /* ---- 时间线事件卡：序号胶囊 + 类型胶囊 + speech 引用条 ---- */
+  .ev { border-bottom-color: var(--edge); }
+  .ev .seq {
+    background: var(--surface-3); border-color: var(--edge); border-radius: var(--r-pill);
+    font-variant-numeric: tabular-nums;
+  }
+  .ev.current .seq { color: var(--accent); border-color: var(--accent-line); font-weight: 600; }
+  .ev.speech .body {
+    border-left: 2px solid var(--accent); border-radius: 0 10px 10px 0;
+    background: var(--surface-3); box-shadow: var(--shadow-card);
+  }
+
+  /* ---- 本人席位输入区：独立底 + 等宽题面 + 单一主按钮 ---- */
+  .manual { border-top: 1px solid var(--line-2); background: var(--manual-bg); }
+  .manual-prompt { border-color: var(--manual-line); border-radius: 8px; }
+  .manual textarea { border-radius: var(--r-xs); }
+  .manual textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+
+  /* ---- 按钮体系：七种固定数值（primary / 次要 / ghost / danger / sm / pill / icon） ---- */
+  .btn, .manual-actions button {
+    height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-xs);
+    background: var(--panel-2); color: var(--text);
+    font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
+    transition: background var(--ease), border-color var(--ease), box-shadow var(--ease), transform var(--ease);
+  }
+  .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--line-2); color: var(--text); }
+  .btn:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+  .btn:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+  .btn.primary, .manual-actions button {
+    border-color: var(--accent); background: var(--accent); color: var(--accent-text);
+    font-weight: 600; box-shadow: 0 4px 12px var(--deco-soft);
+  }
+  .btn.primary:hover:not(:disabled), .manual-actions button:hover:not(:disabled) {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-text);
+    filter: brightness(1.06); box-shadow: 0 6px 16px var(--deco-soft);
+  }
+  .manual-actions button:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+  header .head-actions .btn { height: 30px; padding: 0 11px; border-radius: var(--r-xs); font-size: 12px; }
+  .member-row .m-del { border-radius: var(--r-xs); }
+  .pane-head .count, .ev .seq { font-variant-numeric: tabular-nums; }
+
+  /* ---- paper：阴影替代发光 ---- */
+  :root[data-theme="paper"] .room.active::before { box-shadow: none; }
+
+  /* ---- contrast / terminal：禁发光、禁渐变、禁动画 ---- */
+  :root[data-theme="contrast"] .pane-head::before, :root[data-theme="terminal"] .pane-head::before {
+    background: var(--accent);
+  }
+  :root[data-theme="contrast"] *, :root[data-theme="terminal"] * { animation: none !important; }
+  :root[data-theme="contrast"] .room.active::before, :root[data-theme="contrast"] .btn.primary,
+  :root[data-theme="contrast"] .manual-actions button, :root[data-theme="contrast"] .ev.speech .body,
+  :root[data-theme="terminal"] .room.active::before, :root[data-theme="terminal"] .btn.primary,
+  :root[data-theme="terminal"] .manual-actions button, :root[data-theme="terminal"] .ev.speech .body { box-shadow: none; }
+  :root[data-theme="contrast"] body, :root[data-theme="contrast"] header::after,
+  :root[data-theme="contrast"] .brand-mark, :root[data-theme="contrast"] .pane,
+  :root[data-theme="contrast"] .room.active, :root[data-theme="contrast"] .manual,
+  :root[data-theme="contrast"] .ev.speech .body, :root[data-theme="contrast"] .roombrief,
+  :root[data-theme="terminal"] body, :root[data-theme="terminal"] header::after,
+  :root[data-theme="terminal"] .brand-mark, :root[data-theme="terminal"] .pane,
+  :root[data-theme="terminal"] .room.active, :root[data-theme="terminal"] .manual,
+  :root[data-theme="terminal"] .ev.speech .body, :root[data-theme="terminal"] .roombrief {
+    background-image: none;
+  }
+  :root[data-theme="contrast"] .brand-mark, :root[data-theme="terminal"] .brand-mark { background-color: var(--accent); }
+  :root[data-theme="contrast"] .room.active, :root[data-theme="terminal"] .room.active { background-color: var(--active); }
+  :root[data-theme="terminal"] .pane, :root[data-theme="terminal"] .seat,
+  :root[data-theme="terminal"] .manual-prompt, :root[data-theme="terminal"] .modal { border-radius: 2px; }
+  :root[data-theme="terminal"] .ev.speech .body { border-radius: 0 2px 2px 0; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+
+
+  /* ============================================================
+     v6：第四轮动效（2026-12-07）
+     依据：sessions/20261207085645693-ui4-motion/artifacts/UI-第四轮动效方案-20261207.md
+     三档时长 / 三条曲线；只动 opacity + transform；单段 ≤240ms。
+     ============================================================ */
+  :root {
+    --dur-fast: 80ms;
+    --dur-base: 140ms;
+    --dur-slow: 220ms;
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
+    --ease-in: cubic-bezier(.4, 0, 1, 1);
+  }
+  :root[data-theme="indigo"] { --dur-fast: 90ms; --dur-base: 150ms; --dur-slow: 230ms; }
+  :root[data-theme="amber"] { --dur-fast: 100ms; --dur-base: 160ms; --dur-slow: 240ms; }
+  :root[data-theme="paper"] { --dur-fast: 100ms; --dur-base: 180ms; --dur-slow: 240ms; }
+  :root[data-theme="terminal"] {
+    --dur-fast: 70ms; --dur-base: 120ms; --dur-slow: 180ms;
+    --ease-out: linear; --ease-in: linear;
+  }
+  :root[data-theme="contrast"] {
+    --dur-fast: 0s; --dur-base: 0s; --dur-slow: 0s;
+    --ease-out: linear; --ease-in: linear;
+  }
+
+  @keyframes ui-enter   { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: none; } }
+  @keyframes item-in    { from { opacity: 0; transform: translate3d(0, 4px, 0) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes ring-once  { from { opacity: .9; transform: scale(.96); } to { opacity: 0; transform: scale(1.03); } }
+  @keyframes veil-in    { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes modal-in   { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.98); } to { opacity: 1; transform: none; } }
+  @keyframes theme-veil { from { opacity: .42; } to { opacity: 0; } }
+
+  /* ---- 首屏入场：顶栏 + 左右两栏 ---- */
+  body > header { animation: ui-enter var(--dur-slow) var(--ease-out) 0ms both; }
+  #stage > aside.pane  { animation: ui-enter var(--dur-slow) var(--ease-out) calc(var(--dur-fast) * .5) both; }
+  #stage > section.pane { animation: ui-enter var(--dur-slow) var(--ease-out) var(--dur-fast) both; }
+  #stage > section.pane > .roombrief:not([hidden]),
+  #stage > section.pane > .seats:not([hidden]) {
+    animation: ui-enter var(--dur-base) var(--ease-out) calc(var(--dur-fast) * 1.5) both;
+  }
+
+  /* ---- 增量微入：只给差分标记过的新节点 ---- */
+  .room.is-new, .ev.is-new { animation: item-in var(--dur-base) var(--ease-out) both; }
+
+  /* ---- 状态回执 ---- */
+  .seat, .pill { position: relative; }
+  .seat.is-filled::after,
+  .pill.is-online::after {
+    content: ''; position: absolute; inset: -1px;
+    border: 1px solid var(--accent); border-radius: inherit;
+    pointer-events: none; opacity: 0;
+    animation: ring-once var(--dur-base) var(--ease-out) both;
+  }
+  .pill.is-online::after { border-color: var(--ok); }
+
+  /* ---- 交互反馈 ---- */
+  .btn:hover:not(:disabled) { transform: translate3d(0, -1px, 0); }
+  .btn:active:not(:disabled), .manual-actions button:active:not(:disabled) { transform: translate3d(0, 1px, 0) scale(.98); }
+  .room { transition: background var(--ease), transform var(--ease); }
+  .room:hover { transform: translate3d(0, -1px, 0); }
+
+  /* ---- 建房弹层 ---- */
+  #create-mask:not([hidden]) { animation: veil-in var(--dur-fast) var(--ease-out) both; }
+  #create-mask:not([hidden]) .modal { animation: modal-in var(--dur-base) var(--ease-out) both; }
+
+  /* ---- 主题切换遮罩 ---- */
+  html.theme-in::after {
+    content: ''; position: fixed; inset: 0; z-index: 60; pointer-events: none;
+    background: var(--bg);
+    animation: theme-veil var(--dur-base) var(--ease-out) both;
+  }
+
+  /* ---- 降级 ---- */
+  :root[data-theme="contrast"] *::before,
+  :root[data-theme="contrast"] *::after {
+    animation: none !important; transition: none !important;
+  }
+  :root[data-theme="terminal"] *::before,
+  :root[data-theme="terminal"] *::after { animation: none !important; }
+
+  @media (prefers-reduced-motion: reduce) {
+    html, #timeline { scroll-behavior: auto !important; }
+    *, *::before, *::after {
+      animation: none !important; transition: none !important; scroll-behavior: auto !important;
+    }
+  }
+
+  /* 主席（#0）：不排队、随时插话，视觉上单独一档 */
+  .seat-chair {
+    color: #f0c674; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+    border: 1px solid rgba(240, 198, 116, .38); background: rgba(240, 198, 116, .08);
+  }
+  .ev.chair .who.chair { color: #f0c674; font-weight: 600; }
+  .ev.chair .seq { color: #f0c674; border-color: rgba(240, 198, 116, .45); }
+  .ev.chair .body {
+    border-color: rgba(240, 198, 116, .45) !important;
+    box-shadow: 0 0 0 1px rgba(240, 198, 116, .12) inset, 0 0 20px rgba(240, 198, 116, .06);
+  }
+  .ev.chair { border-left: 2px solid rgba(240, 198, 116, .5); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <div class="brand-text">
+      <h1>会议厅</h1>
+      <span class="meta">公开时间线</span>
+    </div>
+    <span class="pill idle" id="conn">连接中…</span>
+  </div>
+  <nav class="head-actions" aria-label="会议厅操作">
+    <button class="btn" id="theme-btn" type="button" title="切换界面配色">配色：暖灰</button>
+    <button class="btn primary" id="create-room" type="button">＋ 创建房间</button>
+    <a href="/">返回工作台</a>
+  </nav>
+</header>
+
+<div id="banner" hidden></div>
+
+<div id="stage">
+  <aside class="pane">
+    <div class="pane-head">房间 <span class="count" id="room-count">0</span></div>
+    <div class="pane-body" id="rooms"><div class="empty">加载中…</div></div>
+  </aside>
+
+  <section class="pane">
+    <div class="pane-head">公开时间线 <span class="count" id="ev-count">0</span></div>
+    <div class="roombrief" id="brief" hidden>
+      <div class="t" id="brief-topic"></div>
+      <div class="row">
+        <span class="pill" id="brief-ruleset"></span>
+        <span class="pill" id="brief-status"></span>
+        <span id="brief-round"></span>
+        <span id="brief-seats"></span>
+      </div>
+    </div>
+    <div class="chair-bar" id="chair-bar" hidden>
+      <span class="cb-tag">♛ 主席插话</span>
+      <input id="chair-text" maxlength="2000" placeholder="主席随时能插一句，不占讨论轮，说完其他人接着走">
+      <button id="chair-send" type="button">插话</button>
+      <span class="msg" id="chair-msg"></span>
+    </div>
+    <div class="seats" id="seats" hidden></div>
+    <div class="manual" id="manual" hidden>
+      <div class="manual-head">
+        轮到你发言：<strong id="manual-actor"></strong>
+        <span class="pill" id="manual-round"></span>
+        <span class="pill">本人席位 · 不接调试口</span>
+      </div>
+      <pre class="manual-prompt" id="manual-prompt"></pre>
+      <textarea id="manual-text" maxlength="8000" placeholder="在这里读题、写下你的发言，然后提交。"></textarea>
+      <div class="manual-actions">
+        <button id="manual-submit" type="button">提交发言</button>
+        <span class="msg" id="manual-msg"></span>
+      </div>
+    </div>
+    <div class="pane-body" id="timeline"><div class="empty">从左侧选一个房间。</div></div>
+    <!-- 会议的产物出口：会议产物不进面板 results，所以这里自己按 turn 的 sessionId 查 /api/artifacts -->
+    <div class="room-art" id="room-art" hidden></div>
+  </section>
+</div>
+
+<div id="create-mask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="create-title">
+    <h2 id="create-title">创建房间</h2>
+    <div class="format-label">会议形式</div>
+    <div id="new-formats" role="radiogroup" aria-label="会议形式"></div>
+    <p class="format-desc" id="new-format-desc"></p>
+    <label><span>讨论议题</span><textarea id="new-topic" maxlength="2000" placeholder="这次要讨论的难题是什么？写清背景、约束和希望得到的结论。"></textarea></label>
+    <div class="row2" id="new-fields"></div>
+    <div class="members-head"><span id="new-members-label">成员</span> <span class="hint" id="new-members-hint">「绑定」可让整场会复用同一个对话；不勾收尾人选时默认最后一位收尾</span> <span class="spacer"></span><button class="btn" id="load-convs" type="button">刷新对话列表</button><button class="btn" id="add-member" type="button">＋ 加成员</button></div>
+    <div id="new-members"></div>
+    <div class="modal-actions">
+      <span class="msg" id="create-msg"></span>
+      <button class="btn" id="create-cancel" type="button">取消</button>
+      <button class="btn primary" id="create-submit" type="button">创建并开始</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// 公开时间线只读；轮到自己（manual 席位）时出现发言框。
+// 建房、加成员、设议题都在本页完成；房间在面板进程里后台推进。
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtTime = (ms) => {
+  if (!ms) return '-';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '-';   // 坏的 createdAt/at 不渲染成 NaN-NaN
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+const PHASE_LABELS = {
+  opening: '开场',
+  discussion: '讨论',
+  review: '总结',
+  talk: '直聊发言',
+  'talk.end': '本遍说完',
+  'round.end': '本轮结束',
+  'review.end': '总结结束',
+};
+const phaseLabel = (phase) => PHASE_LABELS[phase] ?? (phase || '-');
+
+// 成员显示名：驱动 id 是技术名，页面上优先用成员自己填的名字
+const DRIVER_LABELS = {
+  'workbuddy-ui': 'WorkBuddy',
+  'qwenwork-ui': '千问办公',
+  'doubao': '豆包',
+  'dsh': 'DSH',
+  'mock-planner': 'x1',
+  'mock-writer': 'x2',
+  'manual': '本人',
+};
+const driverLabel = (d) => `${DRIVER_LABELS[d.id] ?? d.id}（${d.id}）${d.ok === false ? ' · 不可用' : ''}`;
+const defaultName = (id) => DRIVER_LABELS[id] ?? id;
+
+let current = null;
+let currentNames = new Map();
+let timer = null;
+let inFlight = false;
+let manualPending = null;
+let lastParticipants = [];
+let manualShownActionId = null;
+let chairSeatId = null;         // 房间有主席时是 p0，否则 null —— 主席插话条只在这时有意义
+let createDrivers = [];
+let createFormats = [];         // 服务端 /api/room-formats 给的清单
+let createFormat = 'roundtable'; // 当前选中的会议形式
+let chairRow = null;            // 主席那一行（圆桌才有；切到直聊要摘掉）
+
+// 形式清单读不到时的兜底：至少还能开圆桌，不把建房入口堵死。
+// 直聊与狼人杀在这里只写 id/name/min/max，表单字段从简——读不到接口本来就不该盲开。
+const FORMAT_FALLBACK = [
+  {
+    id: 'roundtable', name: '圆桌讨论', tagline: '有主席、有讨论轮、有人收尾', desc: '按座位轮流讨论，最后由一位成员收尾。',
+    minPlayers: 2, maxPlayers: 5, chair: true, requiresTitle: true, panelCreate: true,
+    fields: [
+      { key: 'rounds', label: '讨论轮数', min: 1, max: 5, default: 1 },
+      { key: 'reviewRounds', label: '总结轮数', min: 1, max: 3, default: 1 },
+    ],
+  },
+];
+
+const THEMES = [
+  { id: 'dark', label: '暖灰' },
+  { id: 'graphite', label: '石墨' },
+  { id: 'indigo', label: '深空靛蓝' },
+  { id: 'amber', label: '琥珀暖调' },
+  { id: 'terminal', label: '终端绿' },
+  { id: 'contrast', label: '高对比' },
+  { id: 'paper', label: '明亮纸感' },
+];
+
+// ---------------------------------------------------------------- 第四轮动效：差分标记
+// 会议厅没有 SSE，时间线靠 3s 全量重绘；只给 seq 比已见值更新的最后 2 条加 .is-new。
+const MOTION_BUDGET = { room: 3, event: 2 };
+const seenIds = { rooms: new Set(), events: new Map(), seats: new Map(), conn: new Map() };
+let motionPrimed = false;
+let themeVeilArmed = false;
+let veilTimer = null;        // 遮罩兜底：减动效/降级主题下 animationend 不会来
+
+function markNew(root, selector, idOf, seenSet, budget) {
+  if (!root) return;
+  const live = new Set();
+  const fresh = [];
+  for (const el of root.querySelectorAll(selector)) {
+    const id = idOf(el);
+    if (!id) continue;
+    live.add(id);
+    if (!seenSet.has(id)) fresh.push([el, id]);
+  }
+  for (const id of [...seenSet]) if (!live.has(id)) seenSet.delete(id);
+  for (const [, id] of fresh) seenSet.add(id);
+  if (motionPrimed) fresh.slice(-budget).forEach(([el]) => el.classList.add('is-new'));
+}
+
+/** 事件差分：按 seq 记录已见；首次打开房间只播种、不播历史 */
+function markEvents(box, events, roomId) {
+  if (!box) return;
+  if (!seenIds.events.has(roomId)) {
+    // 首次进入这个房间：已有事件全部按历史播种，不播入场动画（页面级 motionPrimed 管不住换房间）
+    seenIds.events.set(roomId, new Set(events.filter((e) => e.seq != null).map((e) => e.seq)));
+    return;
+  }
+  const seen = seenIds.events.get(roomId);
+  const fresh = [];
+  for (const e of events) {
+    if (e.seq == null) continue;
+    if (!seen.has(e.seq)) fresh.push(e.seq);
+    seen.add(e.seq);
+  }
+  while (seen.size > 400) seen.delete(seen.values().next().value);   // 只留最近 400 条，别无限长
+  if (!motionPrimed) return;
+  const allow = new Set(fresh.slice(-MOTION_BUDGET.event));
+  if (!allow.size) return;
+  for (const el of box.querySelectorAll('.ev')) {
+    const seq = Number((el.querySelector('.seq')?.textContent || '').replace('#', '').trim());
+    if (allow.has(seq)) el.classList.add('is-new');
+  }
+}
+
+/** 席位：从缺席变有人才回执一次 */
+function markSeats(box, roomId) {
+  if (!box) return;
+  const now = new Map();
+  for (const el of box.querySelectorAll('.seat')) {
+    const no = (el.querySelector('.no')?.textContent || '').trim();
+    if (!no) continue;
+    const key = roomId + '#' + no;
+    const filled = el.classList.contains('absent') ? '' : (el.querySelector('.nm')?.textContent || '?');
+    const prev = seenIds.seats.get(key);
+    if (motionPrimed && prev === '' && filled !== '') el.classList.add('is-filled');
+    now.set(key, filled);
+  }
+  for (const k of [...seenIds.seats.keys()]) if (!now.has(k)) seenIds.seats.delete(k);
+  for (const [k, v] of now) seenIds.seats.set(k, v);
+}
+
+/** 连接态：只有「非 ok → ok」回执 */
+function markConn(el, cls) {
+  if (!el) return;
+  const prev = seenIds.conn.get(el.id);
+  if (motionPrimed && prev && prev !== 'ok' && cls === 'ok') {
+    el.classList.remove('is-online');
+    void el.offsetWidth;
+    el.classList.add('is-online');
+  }
+  seenIds.conn.set(el.id, cls);
+}
+
+/** 主题切换遮罩 */
+function playThemeVeil() {
+  const root = document.documentElement;
+  if (veilTimer) { clearTimeout(veilTimer); veilTimer = null; }
+  root.classList.remove('theme-in');
+  void root.offsetWidth;
+  root.classList.add('theme-in');
+  // 减动效模式与降级主题会把 ::after 的动画用 !important 关掉，animationend 永不触发；
+  // 没有这行兜底，theme-in 会一直挂着、::after 以不透明底色盖住整页。
+  veilTimer = setTimeout(() => {
+    veilTimer = null;
+    root.classList.remove('theme-in');
+  }, 700);
+}
+document.addEventListener('animationend', (ev) => {
+  if (ev.target === document.documentElement && ev.animationName === 'theme-veil') {
+    document.documentElement.classList.remove('theme-in');
+  }
+});
+
+function applyTheme(id) {
+  const theme = THEMES.find((t) => t.id === id) ?? THEMES[0];
+  document.documentElement.dataset.theme = theme.id;
+  try { localStorage.setItem('agent-collab-theme', theme.id); } catch { /* 隐身模式忽略 */ }
+  $('theme-btn').textContent = `配色：${theme.label}`;
+  if (themeVeilArmed) playThemeVeil();
+}
+applyTheme(document.documentElement.dataset.theme || 'dark');
+themeVeilArmed = true;
+$('theme-btn').addEventListener('click', () => {
+  const now = document.documentElement.dataset.theme || 'dark';
+  const idx = THEMES.findIndex((t) => t.id === now);
+  applyTheme(THEMES[(idx + 1) % THEMES.length].id);
+});
+
+function showBanner(text, kind = '') {
+  const el = $('banner');
+  if (!text) { el.hidden = true; el.textContent = ''; el.className = ''; return; }
+  el.hidden = false;
+  el.className = kind;
+  el.textContent = text;
+}
+
+async function api(path) {
+  const res = await fetch(path, { headers: { accept: 'application/json' } });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!res.ok) {
+    const err = new Error(data?.error ?? `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function apiPost(path, body) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!res.ok) {
+    const err = new Error(data?.error ?? `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function renderRooms(rooms) {
+  $('room-count').textContent = rooms.length;
+  const box = $('rooms');
+  if (!rooms.length) {
+    box.innerHTML = '<div class="empty">还没有房间。<br>点右上角「＋ 创建房间」开始。</div>';
+    return;
+  }
+  box.innerHTML = rooms.map((r) => `
+    <div class="room${r.id === current ? ' active' : ''}" data-id="${esc(r.id)}" role="button" tabindex="0" aria-current="${r.id === current ? 'true' : 'false'}">
+      <div class="topic">${esc(r.topic ?? r.id)}</div>
+      <div class="meta">
+        <span class="pill">${esc(r.format?.name ?? r.rulesetId ?? '-')}</span>
+        <span>${Number.isFinite(Number(r.participants)) ? Number(r.participants) : '-'} 人</span>
+        <span>${Number.isFinite(Number(r.events)) ? Number(r.events) : '-'} 事件</span>
+        <span>${fmtTime(r.createdAt)}</span>
+      </div>
+      ${Array.isArray(r.participantNames) && r.participantNames.length ? `<div class="names">${esc(r.participantNames.join(' · '))}</div>` : ''}
+    </div>`).join('');
+  markNew(box, '.room', (el) => el.dataset.id, seenIds.rooms, MOTION_BUDGET.room);
+}
+
+/** 事件正文：只渲染公开字段，未知类型退回显示类型名。 */
+function eventBody(e, nm) {
+  const p = e.payload ?? {};
+  switch (e.type) {
+    case 'room.created':
+      return `<div class="body dim">议题：${esc(p.topic ?? '-')}；参与者 ${(p.participants ?? []).length} 人</div>`;
+    case 'room.started':
+      return `<div class="body dim">第 ${esc(p.round ?? '-')} 轮开始</div>`;
+    case 'phase.changed':
+      return `<div class="body dim">第 ${esc(p.round ?? '-')} 轮 · ${esc(phaseLabel(p.phase))}</div>`;
+    case 'speech':
+      return `<div class="body">${esc(p.content ?? '')}</div>`;
+    case 'vote.cast':
+      return `<div class="body">投给 ${esc(nm(p.targetId) || '弃票')}</div>`;
+    case 'vote.resolved': {
+      const tally = Object.entries(p.tally ?? {}).map(([id, n]) => `${nm(id)}：${n}`).join('，');
+      return `<div class="body">票数 ${esc(tally || '-')}；出局：${esc(nm(p.exiled) || '无人')}${p.tie ? '（平票）' : ''}</div>`;
+    }
+    case 'night.result':
+      return `<div class="body">天亮死亡：${esc((p.deaths ?? []).map(nm).join('、') || '无人')}</div>`;
+    case 'player.died':
+      return `<div class="body">${esc(nm(p.id ?? e.actorId) || '?')} 出局（${esc(p.cause ?? '-')}）</div>`;
+    case 'role.revealed':
+      return `<div class="body dim">${esc((p.assignments ?? []).map((a) => `${nm(a.id)}=${a.roleId}`).join('、'))}</div>`;
+    case 'game.ended':
+      return `<div class="body">胜方：${esc(p.winner ?? '无')}；原因：${esc(p.reason ?? '-')}</div>`;
+    default:
+      return `<div class="body dim">（未知类型 ${esc(e.type)}）</div>`;
+  }
+}
+
+/**
+ * 席位卡：固定留 5 个位置，有人就显示「名字 + 职位」，没人写「缺席」。
+ * 房间人数超过 5（狼人杀 6 人局）时按实际座位数补位，不把人藏掉。
+ */
+const SEAT_SLOTS = 5;
+function renderSeats(participants, selfId) {
+  const list = Array.isArray(participants) ? participants : [];
+  const bySeat = new Map();
+  list.forEach((p, idx) => {
+    const seat = Number(p?.seat);
+    const key = Number.isInteger(seat) && seat > 0 ? seat : idx + 1;
+    if (!bySeat.has(key)) bySeat.set(key, p);
+  });
+  const total = Math.max(SEAT_SLOTS, ...bySeat.keys());
+  const html = [];
+  for (let i = 1; i <= total; i += 1) {
+    const p = bySeat.get(i);
+    if (p) {
+      const name = p.name || p.id || '未命名';
+      const title = String(p.title ?? '').trim();
+      html.push(`<div class="seat${p.id && p.id === selfId ? ' self' : ''}"><span class="no">#${i}</span><span class="nm" title="${esc(name)}">${esc(name)}</span><span class="ti" title="${esc(title || '职位未填')}">${esc(title || '职位未填')}</span></div>`);
+    } else {
+      html.push(`<div class="seat absent"><span class="no">#${i}</span><span class="nm">缺席</span><span class="ti">空位</span></div>`);
+    }
+  }
+  return html.join('');
+}
+
+let seatsSig = '';   // 席位内容指纹：内容没变就不重绘，避免每 3 秒闪一次
+
+function seatsSignature() {
+  const members = (lastParticipants ?? []).map((p) => `${p.id}:${p.seat}:${p.name ?? ''}`).join(',');
+  return `${current}|${manualPending?.actorId ?? '-'}|${members}`;
+}
+
+function syncSeats() {
+  const box = $('seats');
+  if (!box || box.hidden) return;
+  const sig = seatsSignature();
+  if (sig === seatsSig) return;
+  seatsSig = sig;
+  box.innerHTML = renderSeats(lastParticipants, manualPending?.actorId ?? null);
+  markSeats(box, current);
+}
+
+// ---------------------------------------------------------------- 本次产物（会议厅自己的出口）
+// 会议的席位产物（每席 task-1.md）不进面板的 results，所以面板那边的产物角标永远看不见它们。
+// 这里不依赖那条链路：按 turn 的 sessionId 直接问 /api/artifacts。
+// renderRoom 每逢事件都会重画，所以带 15 秒缓存，不然一次刷新就是九个会话全问一遍。
+const roomArtCache = new Map();
+const ROOM_ART_TTL = 15000;
+
+async function roomArtifacts(sessionId) {
+  const hit = roomArtCache.get(sessionId);
+  if (hit && Date.now() - hit.at < ROOM_ART_TTL) return hit.files;
+  const p = await api(`/api/artifacts?id=${encodeURIComponent(sessionId)}`);
+  const files = Array.isArray(p?.files) ? p.files : [];
+  roomArtCache.set(sessionId, { at: Date.now(), files });
+  return files;
+}
+
+function bytesText(n) {
+  if (typeof n !== 'number') return '';
+  return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+}
+
+async function renderRoomArtifacts(turns, roomId, nm) {
+  const host = $('room-art');
+  if (!host) return;
+  // 同一席位跑过多轮，产物只认它最近那一轮的会话
+  const latest = new Map();
+  for (const t of turns) if (t?.sessionId) latest.set(t.sessionId, t);
+  if (!latest.size) { host.hidden = true; host.innerHTML = ''; return; }
+  host.hidden = false;
+  host.innerHTML = '<h4>本次产物</h4><div class="sub">读取中…</div>';
+  const rows = [];
+  for (const t of latest.values()) {
+    let files = [];
+    try { files = await roomArtifacts(t.sessionId); } catch { continue; }   // 单个席位取不到不影响别人
+    for (const f of files) {
+      const inline = f.preview === 'inline';
+      const href = `/api/artifact?id=${encodeURIComponent(t.sessionId)}&name=${encodeURIComponent(f.name)}&raw=1`;
+      rows.push(`<li>
+        <span class="nm">${esc(nm(t.actorId) || t.actorId)} · 第 ${esc(t.round ?? '?')} 轮</span>
+        <span class="mono" title="${esc(t.sessionId)}">${esc(f.name)}</span>
+        <a href="${href}${inline ? '" target="_blank" rel="noopener">查看' : '&download=1" download>下载'}</a>
+        <a href="/#session=${encodeURIComponent(t.sessionId)}" title="在面板里打开这个席位会话">在面板看</a>
+        <span class="fp">${bytesText(f.size)}</span>
+      </li>`);
+    }
+  }
+  if (roomId !== current) return;   // 期间切了房间，别把旧清单画上去
+  host.innerHTML = rows.length
+    ? `<h4>本次产物 <span class="fp">${rows.length} 个文件</span></h4><ul>${rows.join('')}</ul>`
+    : '<h4>本次产物</h4><div class="sub">各席位这次没有落盘文件（可能只在回复里交了结论，没写文件）。</div>';
+}
+
+function renderRoom(detail) {
+  const { room, events, turns } = detail;
+  currentNames = new Map((room.participants ?? []).map((p) => [p.id, p.name || p.id]));
+  const nm = (id) => (id ? (currentNames.get(id) || id) : '');
+  $('brief').hidden = false;
+  $('seats').hidden = false;
+  lastParticipants = room.participants ?? [];
+  $('seats').innerHTML = renderSeats(lastParticipants, manualPending?.actorId ?? null);
+  seatsSig = seatsSignature();
+  markSeats($('seats'), room.id);
+  $('brief-topic').textContent = room.topic ?? room.id;
+  $('brief-ruleset').textContent = room.format?.name ?? room.rulesetId ?? '-';
+  $('brief-ruleset').title = room.format?.tagline ?? '';
+  const ended = events.some((e) => e.type === 'game.ended');
+  const last = events.length ? events[events.length - 1] : null;
+  $('brief-status').textContent = ended ? '已结束' : '进行中';
+  $('brief-status').className = `pill ${ended ? 'ok' : 'warn'}`;
+  const rounds = room.config ?? {};
+  const plan = rounds.discussionRounds
+    ? `（讨论 ${rounds.discussionRounds} 轮 + 一人总结 ${rounds.reviewRounds ?? 0} 轮）`
+    : (rounds.passes ? `（直聊 · 每人 ${rounds.passes} 遍，一人一段）` : '');
+  $('brief-round').textContent = last
+    ? `第 ${last.round ?? '-'} 轮 · ${phaseLabel(last.phase)}${plan}`
+    : plan;
+  // 只显示 seat/name：不显示驱动映射
+  // 主席（#0）不占别人的座位号，单独标出来
+  $('brief-seats').innerHTML = (room.participants ?? []).map((p) => (p.seat === 0
+    ? `<span class="seat-chair" title="主席：不排进讨论轮，可随时插话">♛ ${esc(p.name || p.id)}</span>`
+    : `#${esc(p.seat)} ${esc(p.name || p.id)}`)).join('、');
+  $('ev-count').textContent = events.length;
+
+  // 主席插话：房间有主席才露出来；已结束就别让人白写
+  const chair = (room.participants ?? []).find((p) => p.seat === 0) ?? null;
+  chairSeatId = chair?.id ?? null;
+  const bar = $('chair-bar');
+  if (chair) {
+    bar.hidden = false;
+    $('chair-send').disabled = ended;
+    $('chair-send').title = ended ? '房间已结束，插不了话' : '插一句话，不占讨论轮';
+    $('chair-bar').querySelector('.cb-tag').textContent = `♛ ${chair.name || chair.id} 插话`;
+  } else {
+    bar.hidden = true;
+  }
+
+  const box = $('timeline');
+  if (!events.length) {
+    box.innerHTML = '<div class="empty">这个房间还没有公开事件。</div>';
+    const artHost = $('room-art');
+    if (artHost) { artHost.hidden = true; artHost.innerHTML = ''; }
+    return;
+  }
+  const isChair = (id) => id === 'p0';
+  box.innerHTML = `<div class="tl">${events.map((e, i) => `
+    <div class="ev ${esc(e.type)}${isChair(e.actorId) ? ' chair' : ''}${i === events.length - 1 ? ' current' : ''}">
+      <div class="seq">#${esc(e.seq ?? '-')}</div>
+      <div>
+        <div class="head">
+          <span class="type">${esc(e.type)}</span>
+          ${e.actorId ? `<span class="who${isChair(e.actorId) ? ' chair' : ''}">${isChair(e.actorId) ? '♛ ' : ''}${esc(nm(e.actorId))}</span>` : ''}
+          <span class="when">${fmtTime(e.at)}</span>
+        </div>
+        ${eventBody(e, nm)}
+      </div>
+    </div>`).join('')}</div>`;
+  markEvents(box, events, room.id);
+  // 会议产物出口：独立于面板角标，也不等 results
+  renderRoomArtifacts(turns ?? [], room.id, nm).catch(() => {
+    const host = $('room-art');
+    if (host) { host.hidden = false; host.innerHTML = '<h4>本次产物</h4><div class="sub">产物清单读取失败，点「在面板看」进会话自己翻。</div>'; }
+  });
+  void turns;
+}
+
+async function loadManual(id) {
+  const panel = $('manual');
+  try {
+    const data = await api(`/api/room/manual?id=${encodeURIComponent(id)}`);
+    if (id !== current) return;   // 期间已切到别的房间
+    const p = data?.pending;
+    if (!p) {
+      manualPending = null;
+      syncSeats();
+      manualShownActionId = null;
+      panel.hidden = true;
+      $('manual-text').value = '';
+      $('manual-msg').textContent = '';
+      return;
+    }
+    manualPending = p;
+    syncSeats();
+    panel.hidden = false;
+    $('manual-actor').textContent = currentNames.get(p.actorId) || p.actorId || '-';
+    $('manual-round').textContent = `第 ${p.round ?? '-'} 轮 · ${phaseLabel(p.phase)}`;
+    $('manual-prompt').textContent = p.prompt ?? '';
+    // 同一轮刷新不要清掉用户正在写的内容；换轮才重置
+    if (manualShownActionId !== p.actionId) {
+      manualShownActionId = p.actionId;
+      $('manual-text').value = '';
+      $('manual-msg').textContent = '';
+      $('manual-submit').disabled = false;
+    }
+  } catch (error) {
+    // 旧面板或房间已结束时只是没有手动席位，不打断公开时间线
+    if (error.status !== 404) {
+      $('manual-msg').textContent = `读取本人席位失败：${error.message}`;
+      $('manual-msg').className = 'msg bad';
+    }
+    panel.hidden = true;
+    manualPending = null;
+  }
+}
+
+async function submitManual() {
+  if (!manualPending) return;
+  const text = $('manual-text').value.trim();
+  const msg = $('manual-msg');
+  if (!text) {
+    msg.textContent = '发言不能为空。';
+    msg.className = 'msg bad';
+    return;
+  }
+  const btn = $('manual-submit');
+  btn.disabled = true;
+  msg.className = 'msg';
+  msg.textContent = '提交中…';
+  try {
+    await apiPost('/api/room/speak', {
+      roomId: current,
+      actorId: manualPending.actorId,
+      actionId: manualPending.actionId,
+      content: text,
+    });
+    msg.textContent = '已提交，等待房间推进。';
+    $('manual-text').value = '';
+  } catch (error) {
+    btn.disabled = false;
+    msg.textContent = `提交失败：${error.message}`;
+    msg.className = 'msg bad';
+  }
+}
+
+async function submitChair() {
+  const msg = $('chair-msg');
+  const text = $('chair-text').value.trim();
+  if (!chairSeatId) return;
+  if (!text) {
+    msg.textContent = '想说什么先写下来。';
+    msg.className = 'msg bad';
+    return;
+  }
+  const btn = $('chair-send');
+  btn.disabled = true;
+  msg.className = 'msg';
+  msg.textContent = '插话中…';
+  try {
+    const data = await apiPost('/api/room/chair', { roomId: current, content: text });
+    $('chair-text').value = '';
+    msg.textContent = '已插话，其他人接着走。';
+    await loadRoom(current);
+  } catch (error) {
+    btn.disabled = false;
+    msg.textContent = `插话失败：${error.message}`;
+    msg.className = 'msg bad';
+  }
+}
+
+async function loadRooms() {
+  const data = await api('/api/rooms');
+  renderRooms(data.rooms ?? []);
+  if (!current && data.rooms?.length) current = data.rooms[0].id;
+  return data.rooms ?? [];
+}
+
+async function loadRoom(id) {
+  if (!id) return;
+  try {
+    const detail = await api(`/api/room?id=${encodeURIComponent(id)}`);
+    if (id !== current) return;   // 期间已切到别的房间，旧响应丢掉
+    renderRoom(detail);
+    await loadManual(id);
+    showBanner('');
+    $('conn').textContent = '实时';
+    $('conn').className = 'pill ok';
+    markConn($('conn'), 'ok');
+  } catch (error) {
+    // 404 与加载失败都要有可读提示，不能白屏
+    $('timeline').innerHTML = `<div class="empty">${
+      error.status === 404 ? `房间 ${esc(id)} 不存在或已损坏。` : `加载失败：${esc(error.message)}`
+    }</div>`;
+    $('brief').hidden = true;
+    $('seats').hidden = true;
+    $('seats').innerHTML = '';
+    $('ev-count').textContent = '0';
+    showBanner(`读取房间 ${id} 失败：${error.message}`, 'warn');
+  }
+}
+
+async function refresh() {
+  if (inFlight) return;
+  inFlight = true;
+  try {
+    await loadRooms();
+    if (current) await loadRoom(current);
+    motionPrimed = true;   // 首轮成功后才算播种完成；首轮失败时下一轮仍按“首次入场”处理
+  } catch (error) {
+    $('conn').textContent = '断开';
+    $('conn').className = 'pill bad';
+    showBanner(`读取房间列表失败：${error.message}`);
+    $('rooms').innerHTML = '<div class="empty">读取失败，稍后自动重试。</div>';
+  } finally {
+    inFlight = false;
+  }
+}
+
+// ---------------------------------------------------------------- 建房
+function driverById(id) {
+  return createDrivers.find((d) => d.id === id) ?? { id, ok: true };
+}
+
+function fillDriverSelect(select, selected) {
+  const options = createDrivers.map((d) => `<option value="${esc(d.id)}"${d.ok === false ? ' disabled' : ''}>${esc(driverLabel(d))}</option>`);
+  options.push('<option value="manual">本人席位（manual）</option>');
+  select.innerHTML = options.join('');
+  select.value = selected || (createDrivers.find((d) => d.ok !== false)?.id ?? 'manual');
+}
+
+function addMemberRow(prefill = null, opts = {}) {
+  const locked = Boolean(opts.locked);
+  const row = document.createElement('div');
+  row.className = 'member-row';
+  const driverId = prefill?.driverId ?? (createDrivers.find((d) => d.ok !== false)?.id ?? 'manual');
+  row.innerHTML = `
+    <input class="m-name" maxlength="40" placeholder="成员名字" value="${esc(prefill?.name ?? defaultName(driverId))}" ${locked ? 'readonly' : ''}>
+    <input class="m-title" maxlength="40" placeholder="职位（必填，双职位用 · 隔开）" value="${esc(prefill?.title ?? '')}" ${locked ? 'readonly' : ''}>
+    <select class="m-driver" aria-label="执行者" ${locked ? 'disabled' : ''}></select>
+    <select class="m-conv" aria-label="绑定对话" ${locked ? 'disabled' : ''}><option value="">不绑定（每轮新建）</option></select>
+    <label class="m-sum" title="${locked ? '主席主持这桌，最后也由他说完' : '总结轮由这一位收尾'}"><input type="radio" name="m-summarizer" ${locked ? 'checked disabled' : ''}> ${locked ? '主持·收尾' : '收尾'}</label>
+    ${locked ? '<span class="m-del" aria-hidden="true" style="border:none;color:var(--dim);cursor:default">常设</span>' : '<button class="m-del" type="button" title="移除这位成员">移除</button>'}`;
+  const select = row.querySelector('.m-driver');
+  fillDriverSelect(select, driverId);
+  select.addEventListener('change', () => {
+    const nameInput = row.querySelector('.m-name');
+    // 用户改过名字就不再自动覆盖；还是默认名时跟着执行者变
+    if (!nameInput.value.trim() || Object.values(DRIVER_LABELS).includes(nameInput.value.trim())) {
+      nameInput.value = defaultName(select.value);
+    }
+    // 换了执行者，原来绑的会话就不是他的了，清空重选
+    row.querySelector('.m-conv').innerHTML = '<option value="">不绑定（每轮新建）</option>';
+  });
+  const conv = row.querySelector('.m-conv');
+  conv.addEventListener('change', () => {
+    if (conv.value !== '__manual__') return;
+    const typed = window.prompt('对话 id（豆包就是地址栏 /chat/ 后面那串）', '');
+    const value = String(typed ?? '').trim();
+    if (!value) { conv.value = ''; return; }
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = value;
+    conv.appendChild(opt);
+    conv.value = value;
+  });
+  row.querySelector('button.m-del')?.addEventListener('click', () => {
+    if ($('new-members').children.length <= 2) {
+      $('create-msg').textContent = '至少要保留 2 位成员。';
+      $('create-msg').className = 'msg bad';
+      return;
+    }
+    row.remove();
+  });
+  $('new-members').appendChild(row);
+  return row;
+}
+
+/** 给一行成员拉对话列表：读不到就退回手填，不堵住建房。 */
+async function fillConvSelect(row) {
+  const conv = row.querySelector('.m-conv');
+  const driverId = row.querySelector('.m-driver').value;
+  const keep = conv.value;
+  conv.innerHTML = '<option value="">不绑定（每轮新建）</option>';
+  if (!driverId || driverId === 'manual') return;
+  const manualOpt = () => {
+    const opt = document.createElement('option');
+    opt.value = '__manual__';
+    opt.textContent = '手动输入对话 id…';
+    conv.appendChild(opt);
+  };
+  try {
+    const data = await api(`/api/conversations?driver=${encodeURIComponent(driverId)}`);
+    const list = data.conversations ?? [];
+    for (const c of list) {
+      const opt = document.createElement('option');
+      opt.value = c.conversationId;
+      opt.textContent = `${c.title || c.conversationId}${c.status === 'revoked' ? '（已失效）' : ''}`;
+      if (c.status === 'revoked') opt.disabled = true;
+      conv.appendChild(opt);
+    }
+    if (!list.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '（该成员没登记过对话，手动填）';
+      opt.disabled = true;
+      conv.appendChild(opt);
+    }
+  } catch (error) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = `读不到列表（${error.message}），可手动填`;
+    opt.disabled = true;
+    conv.appendChild(opt);
+  }
+  manualOpt();
+  if (keep && [...conv.options].some((o) => o.value === keep)) conv.value = keep;
+}
+
+/** 当前选中的形式元数据；接口没读到时退回兜底的圆桌。 */
+function currentFormatMeta() {
+  return createFormats.find((f) => f.id === createFormat)
+    ?? FORMAT_FALLBACK.find((f) => f.id === createFormat)
+    ?? createFormats[0]
+    ?? FORMAT_FALLBACK[0];
+}
+
+/** 形式卡片：选中的 aria-checked=true；面板建不了的（狼人杀）置灰并挂「命令行」标。 */
+function renderFormats() {
+  const list = createFormats.length ? createFormats : FORMAT_FALLBACK;
+  $('new-formats').innerHTML = list.map((f) => `
+    <button class="format-card" type="button" role="radio" data-id="${esc(f.id)}"
+      aria-checked="${f.id === createFormat}" ${f.panelCreate === false ? 'disabled' : ''}
+      title="${esc(f.panelCreate === false ? (f.cliNote ?? '') : (f.desc ?? ''))}">
+      <strong>${esc(f.name)}</strong>
+      <small>${esc(f.tagline ?? '')}</small>
+      <small>${esc(f.minPlayers)}–${esc(f.maxPlayers)} 人</small>
+      ${f.panelCreate === false ? '<span class="fc-badge">命令行</span>' : ''}
+    </button>`).join('');
+  [...$('new-formats').querySelectorAll('.format-card')].forEach((btn) => {
+    btn.addEventListener('click', () => selectFormat(btn.dataset.id));
+  });
+}
+
+/** 表单字段：跟着形式的 fields 走，页面不写死「讨论轮数 / 总结轮数」。 */
+function renderCreateFields(f) {
+  const fields = f.fields ?? [];
+  $('new-fields').innerHTML = fields.map((fd) => `
+    <label><span>${esc(fd.label)}（${esc(fd.min)}–${esc(fd.max)}）</span>
+      <input id="new-f-${esc(fd.key)}" data-key="${esc(fd.key)}" type="number"
+        min="${esc(fd.min)}" max="${esc(fd.max)}" step="${esc(fd.step ?? 1)}" value="${esc(fd.default ?? fd.min)}">
+      ${fd.hint ? `<em class="field-hint">${esc(fd.hint)}</em>` : ''}
+    </label>`).join('');
+  // 只有一组字段（直聊的「每人发言遍数」）时别撑成两列
+  $('new-fields').style.gridTemplateColumns = fields.length <= 1 ? '1fr' : '';
+}
+
+/** 切形式：卡片高亮、字段、主席行、职位提示、收尾列全部跟着变。 */
+function selectFormat(id) {
+  const next = createFormats.find((f) => f.id === id) ?? FORMAT_FALLBACK.find((f) => f.id === id);
+  if (!next || next.panelCreate === false) return;
+  createFormat = id;
+  const f = currentFormatMeta();
+  renderFormats();
+  $('new-format-desc').textContent = f.desc ?? '';
+  $('new-members-label').textContent = `成员（${f.minPlayers}–${f.maxPlayers} 人）`;
+  $('new-members-hint').textContent = f.chair
+    ? '「绑定」可让整场会复用同一个对话；不勾收尾人选时默认最后一位收尾'
+    : '直聊没有主席、也没有收尾人；职位可留空，只用来标注谁负责什么';
+  $('new-members').classList.toggle('no-sum', !f.chair);
+  // 主席行：圆桌才有。切到直聊要摘掉，切回来重新插到最前面。
+  if (f.chair) {
+    if (!chairRow || !chairRow.isConnected) {
+      chairRow = addMemberRow({ driverId: 'manual', name: 'Host', title: '主席' }, { locked: true });
+      $('new-members').prepend(chairRow);
+    }
+  } else if (chairRow) {
+    chairRow.remove();
+    chairRow = null;
+  }
+  // 职位提示随形式变：圆桌必填，直聊可留空（主席行是只读的，不改它）
+  [...$('new-members').querySelectorAll('.member-row')].forEach((row) => {
+    const input = row.querySelector('.m-title');
+    if (input && !row.querySelector('.m-driver').disabled) {
+      input.placeholder = f.requiresTitle ? '职位（必填，双职位用 · 隔开）' : '职位（可留空）';
+    }
+  });
+  renderCreateFields(f);
+}
+
+/** 读形式清单；读不到就退回兜底（只留圆桌），不盲开一个不认识的会。 */
+async function loadFormats() {
+  try {
+    const data = await api('/api/room-formats');
+    createFormats = Array.isArray(data?.formats) && data.formats.length ? data.formats : FORMAT_FALLBACK.slice();
+  } catch {
+    createFormats = FORMAT_FALLBACK.slice();
+  }
+}
+
+async function openCreate() {
+  $('create-mask').hidden = false;
+  $('new-topic').value = '';
+  $('new-members').innerHTML = '';
+  chairRow = null;
+  createFormat = 'roundtable';
+  $('new-formats').innerHTML = '';
+  $('new-fields').innerHTML = '';
+  $('new-format-desc').textContent = '';
+  $('create-msg').textContent = '读取成员…';
+  $('create-msg').className = 'msg';
+  $('create-submit').disabled = true;
+  await loadFormats();
+  renderFormats();
+  try {
+    const data = await api('/api/drivers');
+    createDrivers = data.drivers ?? [];
+    const usable = createDrivers.filter((d) => d.ok !== false);
+    const first = usable.find((d) => d.id === 'workbuddy-ui')?.id ?? usable[0]?.id ?? 'manual';
+    const second = usable.find((d) => d.id === 'qwenwork-ui')?.id
+      ?? usable.find((d) => d.id !== first)?.id
+      ?? 'manual';
+    // 先把形式摆好（圆桌会先插入常设主席行），再加成员行——座位顺序就是发言顺序
+    selectFormat(createFormat);
+    addMemberRow({ driverId: first, name: defaultName(first) }, {});
+    addMemberRow({ driverId: second, name: defaultName(second) }, {});
+    $('create-msg').textContent = usable.length
+      ? `可用执行者 ${usable.length} 个；不可用的已置灰。选好形式再填人，主席只有圆桌才有。`
+      : '当前没有可用的执行者，只能用本人席位。';
+    $('create-submit').disabled = false;
+  } catch (error) {
+    createDrivers = [];
+    selectFormat(createFormat);
+    $('create-msg').textContent = `读取成员失败：${error.message}`;
+    $('create-msg').className = 'msg bad';
+    // 读不到探活也允许手工填 manual，不把建房入口彻底堵死
+    addMemberRow({ driverId: 'manual', name: '本人' }, {});
+    addMemberRow({ driverId: 'manual', name: '本人2' }, {});
+    $('create-submit').disabled = false;
+  }
+  setTimeout(() => $('new-topic').focus(), 30);
+}
+
+function closeCreate() {
+  $('create-mask').hidden = true;
+}
+
+async function submitCreate() {
+  const msg = $('create-msg');
+  const f = currentFormatMeta();
+  const topic = $('new-topic').value.trim();
+  const rows = [...$('new-members').querySelectorAll('.member-row')];
+  const members = rows.map((row) => ({
+    name: row.querySelector('.m-name').value.trim(),
+    title: row.querySelector('.m-title').value.trim(),
+    driverId: row.querySelector('.m-driver').value,
+    // 绑定的对话 id：空 = 每轮新建（旧行为）
+    conversationId: (() => {
+      const v = row.querySelector('.m-conv').value;
+      return v && v !== '__manual__' ? v : undefined;
+    })(),
+  }));
+  // 字段按形式读（圆桌的 rounds/reviewRounds、直聊的 passes），页面不猜字段名
+  const fields = {};
+  [...$('new-fields').querySelectorAll('input[data-key]')].forEach((input) => {
+    fields[input.dataset.key] = Number(input.value);
+  });
+  // 收尾人只有圆桌有：勾了就用勾的那位；没勾（主席那格是常设的禁用单选）就让后端默认主席收尾。
+  // 注意必须跳过 disabled 的那一格：否则主席的「主持·收尾」会被当成用户勾选，算成 1 号座位。
+  const sumIdx = f.chair
+    ? rows.findIndex((r) => {
+      const input = r.querySelector('.m-sum input');
+      return Boolean(input && input.checked && !input.disabled);
+    })
+    : -1;
+  const summarizer = sumIdx >= 0 ? sumIdx + 1 : undefined;
+  if (!topic) { msg.textContent = '议题不能为空。'; msg.className = 'msg bad'; return; }
+  if (members.length < f.minPlayers || members.length > f.maxPlayers) {
+    msg.textContent = `${f.name}成员必须是 ${f.minPlayers}–${f.maxPlayers} 人：现在 ${members.length} 人。`;
+    msg.className = 'msg bad';
+    return;
+  }
+  if (members.some((m) => !m.name)) { msg.textContent = '每位成员都要有名字。'; msg.className = 'msg bad'; return; }
+  if (f.requiresTitle) {
+    // 圆桌的主席位是常设的；除它以外每个人都必须写明负责什么，双职位用 · 隔开
+    if (!members.some((m) => m.title === '主席')) { msg.textContent = '缺主席位，请重新打开建房表单。'; msg.className = 'msg bad'; return; }
+    if (members.some((m) => m.title !== '主席' && !m.title)) { msg.textContent = '除主席外，每位成员都要写职位（例如：审查、出方案）。'; msg.className = 'msg bad'; return; }
+  }
+  const btn = $('create-submit');
+  btn.disabled = true;
+  msg.textContent = '创建中：正在探活并开房…';
+  msg.className = 'msg';
+  try {
+    const data = await apiPost('/api/rooms', {
+      topic,
+      format: f.id,
+      ...fields,
+      ...(summarizer ? { summarizer } : {}),
+      members,
+    });
+    closeCreate();
+    current = data.roomId;
+    await refresh();
+    showBanner(`房间已创建：${data.roomId}（${data.format?.name ?? f.name}）。成员 ${data.participants.map((p) => p.name).join('、')}；首轮已开始派单。`, 'warn');
+  } catch (error) {
+    msg.textContent = `创建失败：${error.message}`;
+    msg.className = 'msg bad';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('create-room').addEventListener('click', openCreate);
+$('create-cancel').addEventListener('click', closeCreate);
+$('create-submit').addEventListener('click', submitCreate);
+$('load-convs').addEventListener('click', async () => {
+  const rows = [...$('new-members').querySelectorAll('.member-row')];
+  const msg = $('create-msg');
+  msg.textContent = '正在读对话列表…';
+  msg.className = 'msg';
+  for (const row of rows) await fillConvSelect(row);
+  msg.textContent = '对话列表已刷新：不绑定就每轮新建，绑定就整场复用同一个。';
+});
+$('add-member').addEventListener('click', () => {
+  const f = currentFormatMeta();
+  if ($('new-members').children.length >= f.maxPlayers) {
+    $('create-msg').textContent = `${f.name}最多 ${f.maxPlayers} 位成员。`;
+    $('create-msg').className = 'msg bad';
+    return;
+  }
+  const rows = $('new-members').children.length;
+  const pick = createDrivers.find((d) => d.ok !== false && d.id !== 'workbuddy-ui' && d.id !== 'qwenwork-ui')?.id
+    ?? createDrivers.find((d) => d.ok !== false)?.id
+    ?? 'manual';
+  addMemberRow({ driverId: pick, name: rows ? `成员${rows + 1}` : defaultName(pick) });
+});
+$('create-mask').addEventListener('click', (ev) => { if (ev.target === $('create-mask')) closeCreate(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('create-mask').hidden) closeCreate(); });
+
+$('rooms').addEventListener('click', (ev) => {
+  const row = ev.target.closest('.room');
+  if (!row) return;
+  current = row.dataset.id;
+  manualPending = null;
+  manualShownActionId = null;
+  document.querySelectorAll('.room').forEach((el) => {
+    const on = el.dataset.id === current;
+    el.classList.toggle('active', on);
+    el.setAttribute('aria-current', on ? 'true' : 'false');
+  });
+  loadRoom(current);
+});
+
+// 房间行是 div：键盘要能选中，Enter/Space 等同点击
+$('rooms').addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return;
+  const row = ev.target.closest?.('.room');
+  if (!row) return;
+  ev.preventDefault();
+  row.click();
+});
+
+$('manual-submit').addEventListener('click', submitManual);
+
+$('chair-send').addEventListener('click', submitChair);
+$('chair-text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    submitChair();
+  }
+});
+
+// 每 3 秒刷新；页面不可见时暂停，避免后台空转
+function startTimer() {
+  if (timer) clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+
+refresh();
+startTimer();
+</script>
+</body>
+</html>

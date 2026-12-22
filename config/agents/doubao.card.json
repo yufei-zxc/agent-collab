@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "agentId": "doubao",
+  "name": "豆包",
+  "description": "本地桌面端任务执行与代码协作主力成员（CDP 9222 工作模式）",
+  "version": "1.0.0",
+  "kind": "doubao",
+  "transport": {
+    "type": "cdp",
+    "endpoint": "http://127.0.0.1:9222"
+  },
+  "ioModes": {
+    "input": ["text/plain", "text/markdown"],
+    "output": ["text/markdown", "application/json", "file-artifact"]
+  },
+  "tags": ["desktop", "cdp-9222", "executor"]
+}

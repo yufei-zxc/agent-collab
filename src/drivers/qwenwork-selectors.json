@@ -1,0 +1,62 @@
+{
+  "_status": "calibrated",
+  "name": "千问办公",
+  "_calibratedAt": "2026-12-10T19:20:00+08:00",
+  "_target": "千问办公 2.5.0-26120801 / Electron 38.8.6 / Chrome 140.0.7339.249（实测于 127.0.0.1:9225）",
+  "_previousTarget": "千问办公 2.4.4-26120201（2026-12-07 校准）",
+  "_changelog": [
+    "2026-12-10 重新应用 2.5.0 校准（12-09 首版被回滚，本次重做并核对调用链）。",
+    "以下都不是「不改就坏」：旧值靠匹配规则仍可工作，本次是校准到真实文案 + 加固。",
+    "  · stopButton：页面 aria-label 由「停止」变为「停止生成」。driver 走 clickByLabel(exact:false)，",
+    "    匹配规则是「页面 aria-label 包含配置值」（cdp.mjs:162），所以旧值「停止」仍能命中「停止生成」。",
+    "    改成精确值只为将来页面出现多个含「停止」的按钮时不会点错。",
+    "  · working marker：「正在执行命令」「正在生成」在 2.5.0 运行态未再出现；「正在执行」「思考中」仍有效",
+    "    （isWorking 用 text.includes，「正在执行」可匹配「正在执行 8 秒」）。",
+    "    新增「正在准备」「正在理解需求」覆盖任务早期——实测发送后 +2000ms~+8500ms 这 6.5 秒里只有这两个文案。",
+    "    影响面：working 只在产物已落盘时决定「要不要再等一次 mtime 稳定」（WorkBuddyDriver.mjs:633），",
+    "    early window 判 false 不会造成假完成（此时产物尚未落盘）。",
+    "  ✓ composer / sendButton / newTaskButton / target / done marker 全部不变"
+  ],
+  "_howCalibrated": [
+    "启动：QwenWorkCN.exe --remote-debugging-port=9225（Launcher.exe 不转发调试参数，必须直接启动版本目录里的主程序）",
+    "探测：CDP /json 只有 1 个 page，URL 含 out/renderer/index.html?windowId=main&windowStorageId=main",
+    "核对：contenteditable 输入框 1 个，aria-label=描述任务，输入/调用技能；发送按钮 aria-label=发送消息；新任务按钮 aria-label=新任务",
+    "运行态核对：发慢任务后 100ms 采样 button[aria-label] 差集，定位到「停止生成」；再采样 body 文本差集定位 working markers"
+  ],
+  "_evidence": {
+    "composer": "整页唯一的 div[contenteditable=\"true\"][role=\"textbox\"]，aria-label=描述任务，输入/调用技能（2.5.0 实测 1 个，一致）",
+    "sendButton": "空输入时 aria-label=发送消息 的按钮为 disabled，有内容后变 enabled；Enter 为主、按钮为兜底（2.5.0 实测一致）",
+    "newTask": "左上角 aria-label=新任务；点击后回到首页（2.5.0 实测一致）",
+    "stop": "运行中出现 aria-label=停止生成 的按钮（2.4.4 是「停止」）。实测慢任务发送后 +1700ms 出现，点击后消失",
+    "markers": "任务完成页脚显示「任务已完成 N 秒」；运行中依次出现 正在准备 → 正在理解需求 → 正在执行 N 秒 / 思考中 → 思考已完成",
+    "url": "2.5.0 起 URL 由 index.html#windowId=main 变为 index.html?windowId=main&windowStorageId=main&chat=<id>；urlIncludes 仍命中"
+  },
+  "endpoint": "http://127.0.0.1:9225",
+  "session": {
+    "mode": "url"
+  },
+  "target": {
+    "type": "page",
+    "urlIncludes": ["out/renderer/index"],
+    "urlExcludes": ["windowKind=settings", "windowAppId=settings"]
+  },
+  "ui": {
+    "composer": "div[contenteditable=\"true\"][role=\"textbox\"]",
+    "sendKey": "Enter",
+    "sendButton": { "ariaLabel": "发送消息" },
+    "newTaskButton": { "ariaLabel": "新任务" },
+    "stopButton": { "ariaLabel": "停止生成" },
+    "alwaysNewTask": true
+  },
+  "markers": {
+    "working": ["正在准备", "正在理解需求", "正在执行", "思考中", "正在执行命令", "正在生成"],
+    "done": ["任务已完成"]
+  },
+  "timing": {
+    "afterClickMs": 800,
+    "afterInsertMs": 400,
+    "afterSendMs": 1500,
+    "pollIntervalMs": 3000,
+    "hardTimeoutMs": 600000
+  }
+}

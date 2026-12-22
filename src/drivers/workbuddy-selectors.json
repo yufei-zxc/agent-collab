@@ -1,0 +1,45 @@
+{
+  "_status": "calibrated",
+  "_calibratedAt": "2026-12-04T14:26:00+08:00",
+  "_target": "WorkBuddy 5.11.3 / Electron 37.10.3 / Chrome 138（实测于 127.0.0.1:9223）",
+  "_reverified": "2026-12-05 在 5.12.3 上重探（scripts/probe-ui.mjs --port 9223）：可编辑元素整页仍 1 个、「新建任务」、aria-label=发送、data-testid 仍只有 titlebar-row，锚点全部沿用，未改选择器。注意 5.12.3 起真实主程序是 versions/<ver>/WorkBuddy-app.exe，顶层 WorkBuddy.exe 只是启动壳、不转发调试参数。",
+  "_howCalibrated": [
+    "启动：双击 wb-restart-with-cdp.cmd（先杀进程再带 --remote-debugging-port=9223 重启，并自检端口）",
+    "探测：node scripts/probe-ui.mjs --port 9223 --shot probe-workbuddy.png",
+    "复核：node scripts/_inspect.mjs（输入框候选、输入区按钮、页脚标记一次性列出）"
+  ],
+  "_evidence": {
+    "composer": "首页与会话页共用同一个可编辑元素 div[contenteditable=true]（class _editable_1cxd2_1），整页只有 1 个。首页没有任何 data-testid 锚点（整页仅 titlebar-row），所以选择器不能依赖 conversation-input",
+    "sendButton": "空输入时输入区没有发送按钮（56x32 那个是连接器 chip），因此以 Enter 提交为主、按钮为兜底",
+    "newTask": "侧栏「新建任务」按钮，文字精确匹配；点击后视图切到首页（标题 WorkBuddy, 我帮你）",
+    "stop": "运行中出现 aria-label=停止 的 32x32 按钮",
+    "markers": "运行中页脚 text=正在执行命令/已消耗；结束后变为 共消耗（conversation-finished-footer）。注意两个页脚会同时存在于 DOM，判定时 done 需压过 working"
+  },
+  "endpoint": "http://127.0.0.1:9223",
+  "target": {
+    "type": "page",
+    "urlIncludes": ["renderer/index"],
+    "urlExcludes": ["windowKind=settings", "windowAppId=settings"]
+  },
+  "ui": {
+    "composer": "div[contenteditable=\"true\"]",
+    "sendKey": "Enter",
+    "sendButton": { "ariaLabel": "发送" },
+    "newTaskButton": { "text": "新建任务" },
+    "stopButton": { "ariaLabel": "停止" },
+    "conversationCard": ".cb-agent-card[data-conversation-id]",
+    "conversationSelectedClass": "_selected_",
+    "alwaysNewTask": true
+  },
+  "markers": {
+    "working": ["正在执行命令", "思考中", "正在执行", "正在生成"],
+    "done": ["共消耗"]
+  },
+  "timing": {
+    "afterClickMs": 800,
+    "afterInsertMs": 500,
+    "afterSendMs": 2500,
+    "pollIntervalMs": 3000,
+    "hardTimeoutMs": 900000
+  }
+}

@@ -1,0 +1,59 @@
+# 凭据与本地私有配置：绝不能进版本库
+.credentials/
+.env
+.env.*
+!.env.example
+*.token
+*.key
+secrets/
+credentials/
+config/collab.json
+config/collab.local.json
+
+# 运行产物：每次协作一个目录，含产物、账本、CLI 原始输出
+sessions/
+
+# 临时文件
+.bak-*
+*.bak-*
+*.bak
+.tmp-*
+probe-workbuddy.png
+probe-now.png
+.driver-shots/
+*.log
+node_modules/
+
+# V2.2：运行产物与一次性探针
+logs/
+boot-shots/
+probe-*.mjs
+probe-*.json
+probe-*.png
+npm-test-*.txt
+single-smoke-*.txt
+update-state.json
+workbench-url.txt
+ops/sentinel/state/
+ops/sentinel/outbox/
+ops/sentinel/channel.json
+scripts/_stage*.mjs
+
+# 本地基线/联调备份（不入库）
+backups/
+
+# V3.0 P0-03：浏览器用户数据与敏感凭据，禁止进入版本库/交付包
+chrome-*/
+_foreign/
+**/User Data/
+**/Local State
+**/Cookies
+**/Cookies-journal
+**/Login Data
+**/Login Data For Account
+**/Web Data
+*.sqlite
+*.sqlite3
+*.pem
+*.p12
+*.pfx

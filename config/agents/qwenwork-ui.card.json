@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "agentId": "qwenwork-ui",
+  "name": "千问办公",
+  "description": "本地桌面端千问办公协作与文档生成成员（CDP 9225）",
+  "version": "1.0.0",
+  "kind": "qwenwork",
+  "transport": {
+    "type": "cdp",
+    "endpoint": "http://127.0.0.1:9225"
+  },
+  "ioModes": {
+    "input": ["text/plain", "text/markdown"],
+    "output": ["text/markdown", "application/json", "file-artifact"]
+  },
+  "tags": ["desktop", "cdp-9225", "writer"]
+}

@@ -1,0 +1,15 @@
+{
+  "$comment": "scripts/ask.mjs 的配置，整个文件可选。helpers 里的 conversationId 是『被求助专用对话』：每个成员单独开一条对话，只用来接求助，把对话 id 填进来。不填的话，求助会打进该成员默认绑定的对话——那可能正是他手上在干活、或你在聊的那条，会互相打断。名字不区分大小写，driverId 要和 config/collab.json 里的执行者 id 一致。",
+  "format": "direct",
+  "limits": {
+    "maxPerWindow": 5,
+    "windowMinutes": 30,
+    "timeoutSec": 300
+  },
+  "helpers": {
+    "豆包": { "driverId": "doubao", "conversationId": "" },
+    "千问": { "driverId": "qwenwork-ui", "conversationId": "" },
+    "WorkBuddy": { "driverId": "workbuddy-ui", "conversationId": "" },
+    "DSH": { "driverId": "dsh", "conversationId": "" }
+  }
+}
