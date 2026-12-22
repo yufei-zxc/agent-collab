@@ -1,5 +1,7 @@
 # agent-collab
 
+[![CI](https://github.com/yufei-zxc/agent-collab/actions/workflows/ci.yml/badge.svg)](https://github.com/yufei-zxc/agent-collab/actions/workflows/ci.yml)
+
 把「讨论结论」变成「可验收的真任务」——零运行时依赖的本地多 Agent 协作工作台。
 
 > **第一次用请读 [`USER-GUIDE.md`](./USER-GUIDE.md)**：上手路线、客户端调试端口启动、面板操作与常见问题，不需要懂代码。
@@ -30,7 +32,7 @@ node src/cli.mjs demo
 - **核心链路**：统一 `MemberDriver` 契约 + 三因子能力路由 + 机器产物验收 + 指纹绑定人工批准 + 桌面串行锁 + 企业微信机器人通知（飞书通道代码保留、默认禁用）。
 - **轻量扩展底座（`src/core/`）**：进程内 `EventBus`、`PluginRegistry`（4 类插槽：`driver` / `ruleset` / `notify` / `verifier`）及只读深冻结 `AgentCard` 目录（自动发现 `config/agents/*.card.json`，提供零 CDP 探活接口 `GET /api/agent-cards` 与 `GET /api/plugins`）。
 - **协作子模块**：动态编队与自主求助（`src/formation/`）、多 Agent 圆桌/直聊/快聊会议厅（`src/room/`）、MCP Stdio Server（`src/mcp/`）、统一原子 JSON 存储（`src/store/`）。
-- **59 套自动化测试**：零依赖直接运行 `npm test`。
+- **60 套自动化测试**：零依赖直接运行 `npm test`。
 
 ## 边界
 
@@ -57,7 +59,7 @@ agent-collab/
 ├─ src/
 │  ├─ core/                    轻量底座：EventBus、PluginRegistry（4 插槽）、只读 AgentCard
 │  ├─ protocol/                任务协议（绝对路径 + 越界拦截）与机器验收器
-│  ├─ drivers/                 MemberDriver 契约、Mock / Doubao / WorkBuddy / QwenWork / CLI 驱动与选择器
+│  ├─ drivers/                 MemberDriver 契约、Mock / OpenAI 兼容 / Doubao / WorkBuddy / QwenWork / CLI 驱动与选择器
 │  ├─ controller/              CollabController、三因子路由、审批队列、调度器、熔断器、会话注册表
 │  ├─ formation/               动态编队、自主求助、工作流与机器验收沙箱
 │  ├─ room/                    多 Agent 会议厅引擎与规则集（roundtable / direct / quick / werewolf）
@@ -71,7 +73,7 @@ agent-collab/
 │  ├─ assets.mjs               内嵌资产读取（单文件回退）
 │  └─ cli.mjs                  命令行入口
 ├─ scripts/                    单文件打包、冒烟测试、令牌管理、诊断与运行脚本
-├─ tests/                      自动化测试套件（npm test 共 59 套）
+├─ tests/                      自动化测试套件（npm test 共 60 套）
 ├─ ops/sentinel/               可选账本哨兵脚本
 ├─ agent-collab.single.mjs     单文件分发产物（npm run build:single 生成，约 1.69 MB）
 └─ sessions/                   运行期会话目录（已加入 .gitignore，自包含）
@@ -105,7 +107,7 @@ node tests/mock-e2e.mjs               # P1：21 项
 node tests/p2-routing-approval.mjs    # P2：29 项
 node tests/p3-panel-notify.mjs        # P3：54 项
 
-npm test                              # 全量验收（59 套测试套件）
+npm test                              # 全量验收（60 套测试套件）
 npm run build:single                  # 产出单文件 agent-collab.single.mjs（需 esbuild）
 npm run smoke:single                  # 单文件六组冒烟（含空目录内嵌回退、fleet 与工牌校验）
 ```
@@ -414,6 +416,40 @@ webhook 地址只从 `WECOM_WEBHOOK_URL` 环境变量或配置读，不写进代
   会判为失败，消息降级写入 `outbox.jsonl` 并标注 `meta.deliveryFailed`，
   调用方也能从返回值拿到具体原因——否则「通知发了」就是一句谎话。
   消息按 UTF-8 字节截断到 3800 字节以内（企微 markdown 上限 4096），并保证不切出半个汉字。
+
+## 接入 Ollama / DeepSeek 等 OpenAI 兼容模型
+
+内置零依赖的 `openai-compatible` 驱动（纯 Node 22 内置 `fetch`），支持 DeepSeek、Ollama、OpenRouter、vLLM、LM Studio 等任意兼容 `/v1/models` 与 `/v1/chat/completions` 的接口，**不占用真人桌面锁**。
+
+在 `config/collab.json` 的 `drivers` 数组中按需加入（**不要在配置文件里提交真实 API Key**）：
+
+```json
+[
+  {
+    "id": "ollama-local",
+    "kind": "openai-compatible",
+    "baseUrl": "http://127.0.0.1:11434",
+    "model": "qwen2.5:7b",
+    "cost": 1,
+    "capabilities": { "text": 0.85, "file-write": 0.8 }
+  },
+  {
+    "id": "deepseek",
+    "kind": "openai-compatible",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "apiKeyEnv": "DEEPSEEK_API_KEY",
+    "model": "deepseek-chat",
+    "timeoutMs": 60000,
+    "cost": 1.5,
+    "capabilities": { "text": 0.95, "file-write": 0.92, "analysis": 0.95 }
+  }
+]
+```
+
+说明：
+- 本地服务（如 Ollama / LM Studio / vLLM）可省略 `apiKey` / `apiKeyEnv`，请求不会附带 `Authorization` 头。
+- 云端服务通过环境变量注入密钥（例如启动前设置 `DEEPSEEK_API_KEY`），驱动在日志与错误信息中仅输出 sha256 前 8 位指纹，绝不回显明文 Key。
+- `health()` 探活仅请求 `GET /models`（短超时，默认 `5000ms`），**零 Token 消耗**；`baseUrl` 会自动规范化，避免重复拼接 `/v1`。
 
 ## 加一个新成员
 

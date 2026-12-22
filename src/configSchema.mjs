@@ -14,6 +14,8 @@ const DRIVER_KEYS = [
   'selectorsPath', 'autoGrantPermission', 'endpoint',  // doubao / workbuddy-ui
   'cliPath', 'nodePath', 'permissionMode', 'model', 'extraArgs', 'timeoutMs',
   'healthTtlMs', 'probePrompt', 'env',                  // workbuddy-cli
+  'baseUrl', 'apiKey', 'apiKeyEnv', 'healthTimeoutMs',  // openai-compatible
+  'systemPrompt', 'temperature', 'maxTokens', 'headers',
 ];
 
 const SCHEMA = {
@@ -34,6 +36,7 @@ const SCHEMA = {
       _keys: DRIVER_KEYS,
       capabilities: { _free: true },
       env: { _free: true },
+      headers: { _free: true },
     },
   },
 };

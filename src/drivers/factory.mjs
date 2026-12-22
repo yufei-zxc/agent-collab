@@ -9,6 +9,7 @@ import { MockDriver } from './MockDriver.mjs';
 import { DoubaoDriver } from './DoubaoDriver.mjs';
 import { WorkBuddyDriver } from './WorkBuddyDriver.mjs';
 import { WorkBuddyCliDriver } from './WorkBuddyCliDriver.mjs';
+import { OpenAICompatibleDriver } from './OpenAICompatibleDriver.mjs';
 import { assertDriver } from './MemberDriver.mjs';
 import { defaultRegistry } from '../core/pluginRegistry.mjs';
 
@@ -48,6 +49,12 @@ const BUILTIN_DRIVERS = [
       selectorsPath: spec.selectorsPath ?? localSelector('qwenwork-selectors.json'),
     }),
     manifest: { protocol: 'cdp', builtin: true },
+  },
+  // 通用 OpenAI 兼容 HTTP 驱动（DeepSeek / Ollama / OpenRouter / vLLM / LM Studio），零依赖。
+  {
+    kind: 'openai-compatible',
+    create: (spec) => new OpenAICompatibleDriver(spec),
+    manifest: { protocol: 'http-openai', builtin: true },
   },
 ];
 
@@ -101,4 +108,4 @@ export function createDrivers(specs = [], { registry = defaultRegistry } = {}) {
   return { drivers, skipped };
 }
 
-export { MockDriver, DoubaoDriver, WorkBuddyDriver, WorkBuddyCliDriver };
+export { MockDriver, DoubaoDriver, WorkBuddyDriver, WorkBuddyCliDriver, OpenAICompatibleDriver };

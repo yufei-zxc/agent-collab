@@ -31,6 +31,9 @@ function inferTransport(driver) {
   const kind = String(driver?.kind ?? 'custom');
   if (kind === 'mock') return { type: 'mock', endpoint: null };
   if (kind === 'workbuddy-cli' || kind === 'cli') return { type: 'cli', endpoint: null };
+  if (kind === 'openai-compatible' || kind === 'openai') {
+    return { type: 'http-openai', endpoint: driver?.baseUrl ?? driver?.endpoint ?? null };
+  }
   if (kind === 'a2a' || kind.startsWith('a2a-')) {
     return { type: 'a2a', endpoint: driver?.endpoint ?? null };
   }

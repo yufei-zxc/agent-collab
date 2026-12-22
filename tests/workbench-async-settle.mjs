@@ -10,10 +10,10 @@
  *  - mock 单不得误放他人锁。
  * 末尾用子进程复验「不装监听器时进程是否真的存活」——装监听器会掩盖真崩。
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { dispatch, GuiLock, JobRegistry } from '../src/panel/workbench.mjs';
 
@@ -206,9 +206,44 @@ console.log('\n[9] finish 抛错时 taskIndex 必须保留（防丢事件）');
 
 console.log('\n[10] 子进程复验：不装监听器时进程必须存活');
 {
-  const probe = join(HERE, '..', 'scripts', 'probe-async-leak.mjs');
-  const r = spawnSync(process.execPath, [probe], {
-    env: { ...process.env, NO_REJECTION_LISTENER: '1' },
+  const workbenchUrl = pathToFileURL(join(HERE, '..', 'src', 'panel', 'workbench.mjs')).href;
+  const childScript = join(TMP, 'child-async-leak.mjs');
+  writeFileSync(childScript, `
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { dispatch, GuiLock, JobRegistry } from ${JSON.stringify(workbenchUrl)};
+
+const tmp = mkdtempSync(join(tmpdir(), 'async-leak-'));
+try {
+  const lock = new GuiLock(join(tmp, '.gui-lock.json'));
+  lock.init();
+  let failFinishBroadcast = false;
+  const hub = {
+    broadcast(evt) {
+      if (failFinishBroadcast && evt === 'job.phase') throw new Error('收尾广播失败');
+    },
+  };
+  const jobs = new JobRegistry(hub);
+  const driver = { id: 'workbuddy-ui', kind: 'workbuddy' };
+  const controller = {
+    drivers: [driver],
+    previewRoute: () => ({ picked: { driver } }),
+    run: () => Promise.resolve({ ok: true }),
+  };
+  dispatch({ controller, sessionsRoot: tmp, lock, jobs, hub, log: () => {} }, {
+    objective: '异步漏锁子进程复验',
+    sessionLabel: 'asyncleak',
+    tasks: [{ taskId: 'b1', title: 'x', brief: 'x', outputPath: 'o.md', requiredCapabilities: ['local-exec'] }],
+  });
+  failFinishBroadcast = true;
+  await new Promise((r) => setTimeout(r, 300));
+  if (lock.snapshot().busy) process.exit(1);
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+`, 'utf8');
+  const r = spawnSync(process.execPath, [childScript], {
     encoding: 'utf8',
     timeout: 30000,
   });

@@ -2604,6 +2604,471 @@ ${stderr}`);
   }
 });
 
+// src/drivers/OpenAICompatibleDriver.mjs
+import { mkdirSync as mkdirSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { dirname as dirname5 } from "node:path";
+import { randomUUID as randomUUID5 } from "node:crypto";
+function resolveEndpointUrl(baseUrl, segment) {
+  const raw = String(baseUrl ?? "").trim();
+  if (!raw) return { ok: false, error: "\u672A\u914D\u7F6E baseUrl" };
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, error: `\u65E0\u6548\u7684 baseUrl\uFF1A${raw}` };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, error: `\u4E0D\u652F\u6301\u7684\u534F\u8BAE\uFF1A${parsed.protocol}\uFF08\u4EC5\u652F\u6301 http/https\uFF09` };
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  const seg = String(segment ?? "").replace(/^\/+/, "");
+  const hasVersionSuffix = /\/v\d+$/i.test(cleanPath);
+  const fullPath = hasVersionSuffix ? `${cleanPath}/${seg}` : `${cleanPath}/v1/${seg}`;
+  parsed.pathname = fullPath;
+  parsed.search = "";
+  parsed.hash = "";
+  return { ok: true, url: parsed.toString() };
+}
+function redactSecret(text3, secret) {
+  const s = String(text3 ?? "");
+  if (!secret) return s;
+  return s.split(secret).join("[REDACTED]");
+}
+function extractMessageText(json) {
+  const msg = json?.choices?.[0]?.message;
+  if (!msg) return "";
+  if (typeof msg.content === "string") return msg.content;
+  if (Array.isArray(msg.content)) {
+    return msg.content.map((part) => typeof part === "string" ? part : part?.text ?? "").filter(Boolean).join("");
+  }
+  return "";
+}
+async function readErrorMessage(res, apiKey) {
+  let raw = "";
+  try {
+    raw = await res.text();
+  } catch {
+    raw = "";
+  }
+  let msg = "";
+  try {
+    const parsed = JSON.parse(raw);
+    msg = parsed?.error?.message ?? parsed?.message ?? "";
+  } catch {
+    msg = raw;
+  }
+  const cleaned = redactSecret(String(msg || res.statusText || "").trim(), apiKey);
+  return cleaned.slice(0, 300);
+}
+function buildChatMessages(task, systemPrompt) {
+  const messages = [];
+  if (systemPrompt && String(systemPrompt).trim()) {
+    messages.push({ role: "system", content: String(systemPrompt).trim() });
+  } else {
+    messages.push({
+      role: "system",
+      content: "\u4F60\u662F\u591A Agent \u534F\u4F5C\u5DE5\u4F5C\u53F0\u7684\u6267\u884C\u6210\u5458\u3002\u8BF7\u76F4\u63A5\u8F93\u51FA\u6700\u7EC8\u4EA4\u4ED8\u5185\u5BB9\u672C\u8EAB\uFF0C\u4E0D\u8981\u9644\u5E26\u300C\u5DF2\u5199\u5165\u6587\u4EF6\u300D\u7B49\u5BD2\u6684\u8BF4\u660E\u3002"
+    });
+  }
+  const lines = [];
+  if (task?.title) lines.push(`\u4EFB\u52A1\u6807\u9898\uFF1A${task.title}`);
+  if (task?.brief) lines.push(String(task.brief));
+  const acc = task?.acceptance ?? {};
+  const reqs = [];
+  if (Number.isFinite(acc.minBytes) && acc.minBytes > 1) reqs.push(`\u8F93\u51FA\u5185\u5BB9\u4E0D\u5C11\u4E8E ${acc.minBytes} \u5B57\u8282`);
+  if (acc.mustContain?.length) reqs.push(`\u5FC5\u987B\u5305\u542B\uFF1A${acc.mustContain.join("\u3001")}`);
+  if (acc.mustNotContain?.length) reqs.push(`\u7981\u6B62\u5305\u542B\uFF1A${acc.mustNotContain.join("\u3001")}`);
+  if (acc.mustMatch) reqs.push(`\u5FC5\u987B\u5339\u914D\u6B63\u5219\uFF1A${acc.mustMatch}`);
+  if (acc.requiredKeys?.length) reqs.push(`\u5FC5\u987B\u8F93\u51FA\u5408\u6CD5 JSON \u5BF9\u8C61\uFF0C\u4E14\u5305\u542B\u952E\uFF1A${acc.requiredKeys.join("\u3001")}`);
+  if (reqs.length) {
+    lines.push("", "\u3010\u9A8C\u6536\u8981\u6C42\u3011", ...reqs.map((r) => `- ${r}`));
+  }
+  messages.push({ role: "user", content: lines.join("\n") });
+  return messages;
+}
+var DEFAULT_TIMEOUT_MS, DEFAULT_HEALTH_TIMEOUT_MS, DEFAULT_API_KEY_ENV, OpenAICompatibleDriver;
+var init_OpenAICompatibleDriver = __esm({
+  "src/drivers/OpenAICompatibleDriver.mjs"() {
+    init_MemberDriver();
+    init_credentials();
+    DEFAULT_TIMEOUT_MS = 6e4;
+    DEFAULT_HEALTH_TIMEOUT_MS = 5e3;
+    DEFAULT_API_KEY_ENV = "OPENAI_API_KEY";
+    OpenAICompatibleDriver = class extends MemberBase {
+      /**
+       * @param {object} spec
+       * @param {string} spec.id
+       * @param {string} [spec.kind]
+       * @param {string} [spec.baseUrl]   兼容接口根地址（如 http://127.0.0.1:11434 或 https://api.deepseek.com/v1）
+       * @param {string} [spec.endpoint]  baseUrl 的别名
+       * @param {string} [spec.apiKey]    直接传入密钥（本地服务如 Ollama 可留空）
+       * @param {string} [spec.apiKeyEnv] 读取密钥的环境变量名（默认 OPENAI_API_KEY）
+       * @param {string} [spec.model]     模型名
+       * @param {number} [spec.timeoutMs] 单次推理超时（默认 60000ms）
+       * @param {number} [spec.healthTimeoutMs] 探活超时（默认 5000ms）
+       * @param {string} [spec.systemPrompt]    可选系统提示词
+       * @param {number} [spec.temperature]     可选采样温度
+       * @param {number} [spec.maxTokens]       可选最大输出 token
+       * @param {object} [spec.headers]         可选额外 HTTP 请求头
+       * @param {object} [spec.env]             可选局部环境变量表（优先级高于 process.env）
+       * @param {typeof fetch} [spec.fetch]     测试接缝：自定义 fetch
+       */
+      constructor(spec) {
+        super({
+          id: spec.id,
+          kind: spec.kind ?? "openai-compatible",
+          capabilities: spec.capabilities ?? ["text", "file-write"],
+          permissionLevel: spec.permissionLevel ?? "write",
+          cost: spec.cost
+        });
+        this.pool = "cli";
+        this.env = spec.env && typeof spec.env === "object" ? { ...spec.env } : {};
+        this.baseUrl = String(spec.baseUrl ?? spec.endpoint ?? this.#envGet("OPENAI_BASE_URL") ?? "").trim();
+        this.apiKeyEnv = String(spec.apiKeyEnv ?? DEFAULT_API_KEY_ENV).trim() || DEFAULT_API_KEY_ENV;
+        this._literalApiKey = typeof spec.apiKey === "string" ? spec.apiKey.trim() : "";
+        this.model = String(spec.model ?? this.#envGet("OPENAI_MODEL") ?? "").trim();
+        this.timeoutMs = Number.isFinite(Number(spec.timeoutMs)) && Number(spec.timeoutMs) > 0 ? Number(spec.timeoutMs) : DEFAULT_TIMEOUT_MS;
+        this.healthTimeoutMs = Number.isFinite(Number(spec.healthTimeoutMs)) && Number(spec.healthTimeoutMs) > 0 ? Number(spec.healthTimeoutMs) : DEFAULT_HEALTH_TIMEOUT_MS;
+        this.systemPrompt = typeof spec.systemPrompt === "string" ? spec.systemPrompt : "";
+        this.temperature = Number.isFinite(Number(spec.temperature)) ? Number(spec.temperature) : void 0;
+        this.maxTokens = Number.isFinite(Number(spec.maxTokens)) && Number(spec.maxTokens) > 0 ? Math.floor(Number(spec.maxTokens)) : void 0;
+        this.extraHeaders = spec.headers && typeof spec.headers === "object" ? { ...spec.headers } : {};
+        this._fetch = typeof spec.fetch === "function" ? spec.fetch : globalThis.fetch;
+        this.calls = { health: 0, assign: 0, readResult: 0, abort: 0 };
+      }
+      #envGet(name) {
+        if (!name) return "";
+        if (typeof this.env[name] === "string" && this.env[name].trim()) return this.env[name].trim();
+        const v = process.env[name];
+        return typeof v === "string" ? v.trim() : "";
+      }
+      #resolveApiKey() {
+        if (this._literalApiKey) return this._literalApiKey;
+        return this.#envGet(this.apiKeyEnv);
+      }
+      #buildHeaders(apiKey) {
+        const headers = { "content-type": "application/json" };
+        for (const [k, v] of Object.entries(this.extraHeaders)) {
+          if (v == null) continue;
+          headers[k] = String(v);
+        }
+        if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+        return headers;
+      }
+      #buildModelsHeaders(apiKey) {
+        const headers = { accept: "application/json" };
+        for (const [k, v] of Object.entries(this.extraHeaders)) {
+          if (v == null) continue;
+          headers[k] = String(v);
+        }
+        if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+        return headers;
+      }
+      /**
+       * 轻量探活（零 Token）：校验 baseUrl + model，并以短超时请求 GET /models。
+       */
+      async health() {
+        this.calls.health++;
+        const resolved = resolveEndpointUrl(this.baseUrl, "models");
+        if (!resolved.ok) {
+          return { ok: false, detail: `\u914D\u7F6E\u65E0\u6548\uFF1A${resolved.error}`, meta: { code: "invalid-config" } };
+        }
+        if (!this.model) {
+          return { ok: false, detail: "\u914D\u7F6E\u65E0\u6548\uFF1A\u672A\u914D\u7F6E model", meta: { code: "invalid-config", endpoint: resolved.url } };
+        }
+        const apiKey = this.#resolveApiKey();
+        const keyFp = fingerprint(apiKey);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new DOMException("health timeout", "TimeoutError")), this.healthTimeoutMs);
+        try {
+          const res = await this._fetch(resolved.url, {
+            method: "GET",
+            headers: this.#buildModelsHeaders(apiKey),
+            signal: controller.signal
+          });
+          if (res.status === 401 || res.status === 403) {
+            const reason = await readErrorMessage(res, apiKey);
+            const fpHint = keyFp ? `\uFF0C\u6307\u7EB9 ${keyFp}` : "\uFF0C\u672A\u63D0\u4F9B apiKey";
+            return {
+              ok: false,
+              detail: `\u9274\u6743\u5931\u8D25\uFF08HTTP ${res.status}${fpHint}\uFF09${reason ? `\uFF1A${reason}` : ""}`,
+              meta: { code: "auth-failed", status: res.status, keyFingerprint: keyFp, endpoint: resolved.url }
+            };
+          }
+          if (!res.ok) {
+            const reason = await readErrorMessage(res, apiKey);
+            return {
+              ok: false,
+              detail: `\u6A21\u578B\u7AEF\u70B9\u5F02\u5E38\uFF08HTTP ${res.status}\uFF09${reason ? `\uFF1A${reason}` : ""}`,
+              meta: { code: `http-${res.status}`, status: res.status, keyFingerprint: keyFp, endpoint: resolved.url }
+            };
+          }
+          let modelCount = null;
+          let modelListed = null;
+          try {
+            const data = await res.json();
+            if (Array.isArray(data?.data)) {
+              modelCount = data.data.length;
+              modelListed = data.data.some((m) => m?.id === this.model);
+            }
+          } catch {
+          }
+          const detailParts = [`model=${this.model}`];
+          if (modelCount !== null) detailParts.push(`${modelCount} \u4E2A\u6A21\u578B`);
+          if (modelListed === false) detailParts.push("\u672A\u5728\u5217\u8868\u547D\u4E2D");
+          return {
+            ok: true,
+            detail: `openai-compatible \u5C31\u7EEA\uFF08${detailParts.join("\uFF0C")}\uFF09`,
+            meta: { model: this.model, modelCount, modelListed, keyFingerprint: keyFp, endpoint: resolved.url }
+          };
+        } catch (error) {
+          const isTimeout = error?.name === "TimeoutError" || error?.name === "AbortError";
+          const rawMsg = redactSecret(error?.message ?? String(error), apiKey);
+          return {
+            ok: false,
+            detail: isTimeout ? `\u63A2\u6D3B\u8D85\u65F6\uFF08${this.healthTimeoutMs}ms\uFF09` : `\u65E0\u6CD5\u8FDE\u63A5\u6A21\u578B\u7AEF\u70B9\uFF1A${rawMsg}`,
+            meta: { code: isTimeout ? "timeout" : "network-error", keyFingerprint: keyFp, endpoint: resolved.url }
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      /**
+       * 派单：立即返回句柄，异步调用 POST /chat/completions 并把回复写入 task.outputPath。
+       */
+      async assign(task) {
+        this.calls.assign++;
+        const resolved = resolveEndpointUrl(this.baseUrl, "chat/completions");
+        if (!resolved.ok) {
+          const err = new Error(`\u914D\u7F6E\u65E0\u6548\uFF1A${resolved.error}`);
+          err.code = "invalid-config";
+          throw err;
+        }
+        if (!this.model) {
+          const err = new Error("\u914D\u7F6E\u65E0\u6548\uFF1A\u672A\u914D\u7F6E model");
+          err.code = "invalid-config";
+          throw err;
+        }
+        const handle = {
+          handleId: `oai-${randomUUID5().slice(0, 8)}`,
+          taskId: task.taskId,
+          driverId: this.id,
+          assignedAt: Date.now()
+        };
+        const controller = new AbortController();
+        const job = {
+          handle,
+          task,
+          controller,
+          aborted: false,
+          timedOut: false,
+          result: null,
+          timer: null
+        };
+        this._jobs.set(handle.handleId, job);
+        job.timer = setTimeout(() => {
+          job.timedOut = true;
+          controller.abort(new DOMException("request timeout", "TimeoutError"));
+        }, this.timeoutMs);
+        this.#runCompletion(job, resolved.url).catch((error) => {
+          if (job.result) return;
+          const apiKey = this.#resolveApiKey();
+          job.result = {
+            status: "failed",
+            message: `\u8C03\u7528\u5F02\u5E38\uFF1A${redactSecret(error?.message ?? String(error), apiKey)}`,
+            elapsedMs: Date.now() - handle.assignedAt,
+            driverMeta: { code: "unexpected-error", model: this.model, endpoint: resolved.url }
+          };
+        });
+        return handle;
+      }
+      async #runCompletion(job, chatUrl) {
+        const apiKey = this.#resolveApiKey();
+        const keyFp = fingerprint(apiKey);
+        const body = {
+          model: this.model,
+          messages: buildChatMessages(job.task, this.systemPrompt)
+        };
+        if (this.temperature !== void 0) body.temperature = this.temperature;
+        if (this.maxTokens !== void 0) body.max_tokens = this.maxTokens;
+        try {
+          const res = await this._fetch(chatUrl, {
+            method: "POST",
+            headers: this.#buildHeaders(apiKey),
+            body: JSON.stringify(body),
+            signal: job.controller.signal
+          });
+          const elapsedMs = Date.now() - job.handle.assignedAt;
+          if (job.aborted) {
+            job.result = { status: "failed", message: "\u5DF2\u88AB\u4E2D\u6B62", aborted: true, elapsedMs };
+            return;
+          }
+          if (!res.ok) {
+            const reason = await readErrorMessage(res, apiKey);
+            const isAuth = res.status === 401 || res.status === 403;
+            const fpHint = isAuth ? keyFp ? `\uFF0C\u6307\u7EB9 ${keyFp}` : "\uFF0C\u672A\u63D0\u4F9B apiKey" : "";
+            job.result = {
+              status: "failed",
+              message: `${isAuth ? "\u9274\u6743\u5931\u8D25" : "\u6A21\u578B\u63A5\u53E3\u9519\u8BEF"}\uFF08HTTP ${res.status}${fpHint}\uFF09${reason ? `\uFF1A${reason}` : ""}`,
+              elapsedMs,
+              driverMeta: {
+                code: isAuth ? "auth-failed" : `http-${res.status}`,
+                status: res.status,
+                model: this.model,
+                endpoint: chatUrl,
+                keyFingerprint: keyFp
+              }
+            };
+            return;
+          }
+          const json = await res.json();
+          if (job.aborted) {
+            job.result = { status: "failed", message: "\u5DF2\u88AB\u4E2D\u6B62", aborted: true, elapsedMs };
+            return;
+          }
+          const content = extractMessageText(json);
+          if (!content.trim()) {
+            job.result = {
+              status: "failed",
+              message: "\u6A21\u578B\u8FD4\u56DE\u7A7A\u5185\u5BB9",
+              elapsedMs,
+              driverMeta: { code: "empty-response", model: this.model, endpoint: chatUrl, usage: json?.usage ?? null }
+            };
+            return;
+          }
+          let artifactPath = null;
+          if (job.task?.outputPath) {
+            mkdirSync3(dirname5(job.task.outputPath), { recursive: true });
+            writeFileSync3(job.task.outputPath, content, "utf8");
+            artifactPath = job.task.outputPath;
+          }
+          job.result = {
+            status: "done",
+            message: artifactPath ? `\u5DF2\u751F\u6210 ${artifactPath}` : "\u5DF2\u5B8C\u6210",
+            artifactPath,
+            responseText: content.slice(0, 4e3),
+            elapsedMs,
+            driverMeta: {
+              model: json?.model ?? this.model,
+              endpoint: chatUrl,
+              usage: json?.usage ?? null,
+              finishReason: json?.choices?.[0]?.finish_reason ?? null,
+              keyFingerprint: keyFp
+            }
+          };
+        } catch (error) {
+          const elapsedMs = Date.now() - job.handle.assignedAt;
+          if (job.aborted) {
+            job.result = { status: "failed", message: "\u5DF2\u88AB\u4E2D\u6B62", aborted: true, elapsedMs };
+            return;
+          }
+          if (job.timedOut || error?.name === "TimeoutError") {
+            job.result = {
+              status: "failed",
+              message: `\u8BF7\u6C42\u8D85\u65F6\uFF08${this.timeoutMs}ms\uFF09`,
+              timeout: true,
+              elapsedMs,
+              driverMeta: { code: "timeout", model: this.model, endpoint: chatUrl, keyFingerprint: keyFp }
+            };
+            return;
+          }
+          job.result = {
+            status: "failed",
+            message: `\u8BF7\u6C42\u5931\u8D25\uFF1A${redactSecret(error?.message ?? String(error), apiKey)}`,
+            elapsedMs,
+            driverMeta: { code: "network-error", model: this.model, endpoint: chatUrl, keyFingerprint: keyFp }
+          };
+        } finally {
+          if (job.timer) {
+            clearTimeout(job.timer);
+            job.timer = null;
+          }
+        }
+      }
+      async readResult(handle) {
+        this.calls.readResult++;
+        const job = this._jobs.get(handle?.handleId);
+        if (!job) {
+          return { status: "failed", message: `\u672A\u77E5\u53E5\u67C4 ${handle?.handleId}` };
+        }
+        if (job.result) return job.result;
+        if (job.aborted) {
+          return { status: "failed", message: "\u5DF2\u88AB\u4E2D\u6B62", aborted: true, elapsedMs: Date.now() - job.handle.assignedAt };
+        }
+        return { status: "running", elapsedMs: Date.now() - job.handle.assignedAt };
+      }
+      async abort(handle) {
+        this.calls.abort++;
+        const job = this._jobs.get(handle?.handleId);
+        if (!job) return { ok: false, detail: "\u672A\u77E5\u53E5\u67C4" };
+        job.aborted = true;
+        if (job.timer) {
+          clearTimeout(job.timer);
+          job.timer = null;
+        }
+        try {
+          job.controller.abort(new DOMException("aborted", "AbortError"));
+        } catch {
+        }
+        if (!job.result) {
+          job.result = {
+            status: "failed",
+            message: "\u5DF2\u88AB\u4E2D\u6B62",
+            aborted: true,
+            elapsedMs: Date.now() - job.handle.assignedAt
+          };
+        }
+        return { ok: true, detail: "\u5DF2\u4E2D\u6B62" };
+      }
+      /**
+       * 快聊快通道：单次轻量 chat completion，直接返回文本。
+       */
+      async inlineCapture({ prompt, timeoutMs } = {}) {
+        const resolved = resolveEndpointUrl(this.baseUrl, "chat/completions");
+        if (!resolved.ok) return { ok: false, reason: resolved.error };
+        if (!this.model) return { ok: false, reason: "\u672A\u914D\u7F6E model" };
+        const apiKey = this.#resolveApiKey();
+        const limit = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Number(timeoutMs) : this.timeoutMs;
+        const started = Date.now();
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new DOMException("inline timeout", "TimeoutError")), limit);
+        try {
+          const body = {
+            model: this.model,
+            messages: [
+              ...this.systemPrompt ? [{ role: "system", content: this.systemPrompt }] : [],
+              { role: "user", content: String(prompt ?? "") }
+            ]
+          };
+          if (this.temperature !== void 0) body.temperature = this.temperature;
+          if (this.maxTokens !== void 0) body.max_tokens = this.maxTokens;
+          const res = await this._fetch(resolved.url, {
+            method: "POST",
+            headers: this.#buildHeaders(apiKey),
+            body: JSON.stringify(body),
+            signal: controller.signal
+          });
+          if (!res.ok) {
+            const reason = await readErrorMessage(res, apiKey);
+            return { ok: false, elapsedMs: Date.now() - started, reason: `HTTP ${res.status}${reason ? `\uFF1A${reason}` : ""}` };
+          }
+          const json = await res.json();
+          const text3 = extractMessageText(json);
+          return { ok: true, text: text3, elapsedMs: Date.now() - started };
+        } catch (error) {
+          return {
+            ok: false,
+            elapsedMs: Date.now() - started,
+            reason: redactSecret(error?.message ?? String(error), apiKey)
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    };
+  }
+});
+
 // src/core/pluginRegistry.mjs
 var PLUGIN_SLOTS, PluginRegistryError, PluginRegistry, defaultRegistry;
 var init_pluginRegistry = __esm({
@@ -2825,6 +3290,7 @@ var init_factory = __esm({
     init_DoubaoDriver();
     init_WorkBuddyDriver();
     init_WorkBuddyCliDriver();
+    init_OpenAICompatibleDriver();
     init_MemberDriver();
     init_pluginRegistry();
     localSelector = (name) => fileURLToPath4(new URL(`./${name}`, import.meta.url));
@@ -2860,6 +3326,12 @@ var init_factory = __esm({
           selectorsPath: spec.selectorsPath ?? localSelector("qwenwork-selectors.json")
         }),
         manifest: { protocol: "cdp", builtin: true }
+      },
+      // 通用 OpenAI 兼容 HTTP 驱动（DeepSeek / Ollama / OpenRouter / vLLM / LM Studio），零依赖。
+      {
+        kind: "openai-compatible",
+        create: (spec) => new OpenAICompatibleDriver(spec),
+        manifest: { protocol: "http-openai", builtin: true }
       }
     ];
     registerBuiltinDrivers(defaultRegistry);
@@ -3113,8 +3585,8 @@ var init_debateBridge = __esm({
 
 // src/notify/channels.mjs
 import { execFile } from "node:child_process";
-import { appendFileSync, mkdirSync as mkdirSync3 } from "node:fs";
-import { dirname as dirname5, join as join5 } from "node:path";
+import { appendFileSync, mkdirSync as mkdirSync4 } from "node:fs";
+import { dirname as dirname6, join as join5 } from "node:path";
 async function sendConsole(envelope) {
   console.log(`
 [\u901A\u77E5:${envelope.kind}] ${envelope.title}
@@ -3125,7 +3597,7 @@ ${envelope.text}
 async function sendJson(envelope, channel, ctx) {
   const target = channel.path ?? ctx?.outboxPath;
   if (!target) return { channel: "json", ok: false, error: "\u672A\u6307\u5B9A outbox \u8DEF\u5F84" };
-  mkdirSync3(dirname5(target), { recursive: true });
+  mkdirSync4(dirname6(target), { recursive: true });
   appendFileSync(target, JSON.stringify(envelope) + "\n", "utf8");
   return { channel: "json", ok: true, path: target };
 }
@@ -3142,7 +3614,7 @@ function sendWecomCli(envelope, channel, ctx) {
   const content = truncateBytes(lines.join("\n"), 18e3);
   const payload = JSON.stringify({ chat_id: chatId, msg_type: "markdown", markdown: { content } });
   const configDir = channel.configDir || process.env.WECOM_CLI_CONFIG_DIR || "";
-  const timeoutMs = Math.max(1e3, Number(channel.timeoutMs) || DEFAULT_TIMEOUT_MS);
+  const timeoutMs = Math.max(1e3, Number(channel.timeoutMs) || DEFAULT_TIMEOUT_MS2);
   const winRoot = process.env.SYSTEMROOT || process.env.SystemRoot || "C:\\Windows";
   const childEnv = {
     PATH: [join5(winRoot, "System32"), winRoot, join5(winRoot, "System32", "Wbem")].join(";"),
@@ -3199,7 +3671,7 @@ async function sendWecom(envelope, channel, ctx) {
     else markdown.mentioned_list = list2;
   }
   if (channel.mentionMobile?.length) markdown.mentioned_mobile_list = channel.mentionMobile;
-  const timeoutMs = channel.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = channel.timeoutMs ?? DEFAULT_TIMEOUT_MS2;
   let res;
   try {
     res = await fetch(url, {
@@ -3247,12 +3719,12 @@ function truncateBytes(text3, maxBytes) {
   const sliced = buf.subarray(0, budget).toString("utf8");
   return sliced.replace(/\uFFFD+$/, "") + suffix;
 }
-var MAX_MARKDOWN_BYTES, DEFAULT_TIMEOUT_MS, Notifier, BUILTIN_NOTIFIERS, BUILTIN_NOTIFIER_MAP;
+var MAX_MARKDOWN_BYTES, DEFAULT_TIMEOUT_MS2, Notifier, BUILTIN_NOTIFIERS, BUILTIN_NOTIFIER_MAP;
 var init_channels = __esm({
   "src/notify/channels.mjs"() {
     init_pluginRegistry();
     MAX_MARKDOWN_BYTES = 3800;
-    DEFAULT_TIMEOUT_MS = 8e3;
+    DEFAULT_TIMEOUT_MS2 = 8e3;
     Notifier = class {
       /**
        * @param {object} opts
@@ -3296,7 +3768,7 @@ var init_channels = __esm({
           }
           if (!r.ok && channel.type !== "json" && channel.type !== "console" && this.outboxPath) {
             try {
-              mkdirSync3(dirname5(this.outboxPath), { recursive: true });
+              mkdirSync4(dirname6(this.outboxPath), { recursive: true });
               appendFileSync(this.outboxPath, JSON.stringify({
                 ...envelope,
                 meta: { ...envelope.meta, deliveryFailed: { channel: channel.type, error: r.error ?? r.detail ?? "unknown" } }
@@ -3625,8 +4097,8 @@ var init_circuitBreaker = __esm({
 
 // src/controller/approvals.mjs
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync7, mkdirSync as mkdirSync4, readFileSync as readFileSync4, renameSync, writeFileSync as writeFileSync3 } from "node:fs";
-import { dirname as dirname6, join as join6 } from "node:path";
+import { existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync4, renameSync, writeFileSync as writeFileSync4 } from "node:fs";
+import { dirname as dirname7, join as join6 } from "node:path";
 function taskFingerprint(task) {
   const payload = [
     task?.taskId ?? "",
@@ -3736,9 +4208,9 @@ var init_approvals = __esm({
         return record;
       }
       #write(list2) {
-        mkdirSync4(dirname6(this.file), { recursive: true });
+        mkdirSync5(dirname7(this.file), { recursive: true });
         const tmp = `${this.file}.tmp`;
-        writeFileSync3(tmp, JSON.stringify(list2, null, 2), "utf8");
+        writeFileSync4(tmp, JSON.stringify(list2, null, 2), "utf8");
         renameSync(tmp, this.file);
       }
     };
@@ -3891,8 +4363,8 @@ var init_Scheduler = __esm({
 });
 
 // src/controller/conversations.mjs
-import { existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync5, renameSync as renameSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname7, join as join7 } from "node:path";
+import { existsSync as existsSync8, mkdirSync as mkdirSync6, readFileSync as readFileSync5, renameSync as renameSync2, writeFileSync as writeFileSync5 } from "node:fs";
+import { dirname as dirname8, join as join7 } from "node:path";
 function text(value, field, max, { allowWhitespace = false } = {}) {
   if (typeof value !== "string") throw new ConversationError(`${field} \u5FC5\u987B\u662F\u5B57\u7B26\u4E32`, "conversation_invalid", field);
   const out = value.trim();
@@ -3970,10 +4442,10 @@ var init_conversations = __esm({
         return raw;
       }
       #save() {
-        const dir = dirname7(this.path);
-        mkdirSync5(dir, { recursive: true });
+        const dir = dirname8(this.path);
+        mkdirSync6(dir, { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}-${Date.now()}`;
-        writeFileSync4(tmp, JSON.stringify(this.data, null, 2), "utf8");
+        writeFileSync5(tmp, JSON.stringify(this.data, null, 2), "utf8");
         renameSync2(tmp, this.path);
       }
       #ensureAccount(accountKey, at = this.now()) {
@@ -4274,6 +4746,9 @@ function inferTransport(driver) {
   const kind = String(driver?.kind ?? "custom");
   if (kind === "mock") return { type: "mock", endpoint: null };
   if (kind === "workbuddy-cli" || kind === "cli") return { type: "cli", endpoint: null };
+  if (kind === "openai-compatible" || kind === "openai") {
+    return { type: "http-openai", endpoint: driver?.baseUrl ?? driver?.endpoint ?? null };
+  }
   if (kind === "a2a" || kind.startsWith("a2a-")) {
     return { type: "a2a", endpoint: driver?.endpoint ?? null };
   }
@@ -4533,7 +5008,7 @@ var init_agentCard = __esm({
 });
 
 // src/controller/CollabController.mjs
-import { appendFileSync as appendFileSync2, existsSync as existsSync10, mkdirSync as mkdirSync6, readFileSync as readFileSync7, writeFileSync as writeFileSync5 } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync10, mkdirSync as mkdirSync7, readFileSync as readFileSync7, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename, join as join9 } from "node:path";
 function createSessionDir(sessionsRoot, label, { create = true } = {}) {
   const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:T.Z]/g, "").slice(0, 17);
@@ -4545,7 +5020,7 @@ function createSessionDir(sessionsRoot, label, { create = true } = {}) {
     n += 1;
   }
   const dir = join9(sessionsRoot, id);
-  if (create) mkdirSync6(join9(dir, "artifacts"), { recursive: true });
+  if (create) mkdirSync7(join9(dir, "artifacts"), { recursive: true });
   return { id, dir, startedAt: (/* @__PURE__ */ new Date()).toISOString() };
 }
 function serializeResult(r) {
@@ -4782,7 +5257,7 @@ ${problems.join("\n")}`);
         this.circuit = opts.circuit ?? new CircuitBreaker({
           cooldownMs: this.routePolicy.circuitCooldownMs ?? opts.circuitCooldownMs
         });
-        mkdirSync6(this.sessionsRoot, { recursive: true });
+        mkdirSync7(this.sessionsRoot, { recursive: true });
       }
       #primaryEventListener;
       /** 向后兼容的 onEvent 出口：读取返回统一发射函数，写入只替换主监听位、不冲掉 EventBus 订阅。 */
@@ -4863,7 +5338,7 @@ ${problems.join("\n")}`);
         const started = Date.now();
         const session = input.session ?? this.#createSession(input.sessionLabel);
         const ledger = (entry) => this.#ledger(session, entry);
-        writeFileSync5(join9(session.dir, "meta.json"), JSON.stringify({
+        writeFileSync6(join9(session.dir, "meta.json"), JSON.stringify({
           sessionId: session.id,
           objective: input.objective,
           templateId: input.templateId ?? null,
@@ -4895,15 +5370,15 @@ ${problems.join("\n")}`);
             });
             return { ok: false, stage: "discussion", error: discussion.error, session };
           }
-          writeFileSync5(join9(session.dir, "plan.md"), discussion.plan ?? "", "utf8");
-          writeFileSync5(
+          writeFileSync6(join9(session.dir, "plan.md"), discussion.plan ?? "", "utf8");
+          writeFileSync6(
             join9(session.dir, "transcript.json"),
             JSON.stringify(discussion.transcript ?? [], null, 2),
             "utf8"
           );
           ledger({ step: "discussion.done", rounds: discussion.rounds, decision: discussion.decision?.category });
           this.onEvent({ type: "discussion.done", rounds: discussion.rounds });
-          writeFileSync5(join9(session.dir, "meta.json"), JSON.stringify({
+          writeFileSync6(join9(session.dir, "meta.json"), JSON.stringify({
             sessionId: session.id,
             objective: input.objective,
             templateId: input.templateId ?? null,
@@ -4945,7 +5420,7 @@ ${problems.join("\n")}`);
           throw error;
         }
         validateTaskGraph(tasks);
-        writeFileSync5(join9(session.dir, "tasks.json"), JSON.stringify(tasks, null, 2), "utf8");
+        writeFileSync6(join9(session.dir, "tasks.json"), JSON.stringify(tasks, null, 2), "utf8");
         ledger({ step: "tasks.decomposed", count: tasks.length });
         const preferOf = (task) => (typeof input.driverId === "function" ? input.driverId(task) : input.driverId) ?? null;
         const results = await new TaskScheduler({
@@ -4981,7 +5456,7 @@ ${problems.join("\n")}`);
           }),
           onSettled: (r) => this.#afterTask(r, session, ledger, input)
         }).run();
-        writeFileSync5(
+        writeFileSync6(
           join9(session.dir, "results.json"),
           JSON.stringify(results.map(serializeResult), null, 2),
           "utf8"
@@ -5152,7 +5627,7 @@ ${problems.join("\n")}`);
             reason: waiting.length ? `\u7B49\u4E0A\u6E38\u6279\u51C6\uFF1A${waiting.join("\u3001")}` : "\u4ECD\u672A\u6279\u51C6"
           };
         });
-        writeFileSync5(prevPath, JSON.stringify(results.map(serializeResult), null, 2), "utf8");
+        writeFileSync6(prevPath, JSON.stringify(results.map(serializeResult), null, 2), "utf8");
         const summaryPath = this.#writeSummary(session, {
           objective: meta.objective ?? "(\u672A\u8BB0\u5F55)",
           discussion: meta.discussion ? {
@@ -5534,7 +6009,7 @@ ${problems.join("\n")}`);
       #writeSummary(session, { objective, discussion, results }) {
         const summaryPath = join9(session.dir, "summary.md");
         const summary = renderSummary({ objective, discussion, results, session });
-        writeFileSync5(summaryPath, summary, "utf8");
+        writeFileSync6(summaryPath, summary, "utf8");
         return summaryPath;
       }
       #createSession(label) {
@@ -5550,8 +6025,8 @@ ${problems.join("\n")}`);
 });
 
 // src/store/json-store.mjs
-import { copyFileSync, existsSync as existsSync11, mkdirSync as mkdirSync7, readFileSync as readFileSync8, renameSync as renameSync3, rmSync, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename2, dirname as dirname8, join as join10, resolve as resolve3 } from "node:path";
+import { copyFileSync, existsSync as existsSync11, mkdirSync as mkdirSync8, readFileSync as readFileSync8, renameSync as renameSync3, rmSync, writeFileSync as writeFileSync7 } from "node:fs";
+import { basename as basename2, dirname as dirname9, join as join10, resolve as resolve3 } from "node:path";
 function isCorruptionError(error) {
   return error instanceof JsonStoreError && (error.code === "JSON_PARSE_FAILED" || error.code === "JSON_SCHEMA_FAILED");
 }
@@ -5588,9 +6063,9 @@ function writeCorruptionSidecar(key, record) {
   const sidecar = corruptionSidecar(key);
   const tmp = `${sidecar}.tmp-${process.pid}-${++tmpSeq}`;
   try {
-    mkdirSync7(dirname8(sidecar), { recursive: true });
+    mkdirSync8(dirname9(sidecar), { recursive: true });
     const { statePath: _ignored, ...persisted } = record;
-    writeFileSync6(tmp, JSON.stringify({ version: 1, ...persisted }, null, 2) + "\n", "utf8");
+    writeFileSync7(tmp, JSON.stringify({ version: 1, ...persisted }, null, 2) + "\n", "utf8");
     renameSync3(tmp, sidecar);
     return null;
   } catch (e) {
@@ -5761,7 +6236,7 @@ function writeJsonAtomic(file, data, { schema = null, spacing = 2 } = {}) {
     });
   }
   try {
-    mkdirSync7(dirname8(file), { recursive: true });
+    mkdirSync8(dirname9(file), { recursive: true });
   } catch (e) {
     throw new JsonStoreError(`JSON \u76EE\u5F55\u521B\u5EFA\u5931\u8D25\uFF1A${e?.message ?? e}`, {
       code: "JSON_WRITE_FAILED",
@@ -5771,7 +6246,7 @@ function writeJsonAtomic(file, data, { schema = null, spacing = 2 } = {}) {
   }
   const tmp = `${file}.tmp-${process.pid}-${++tmpSeq}`;
   try {
-    writeFileSync6(tmp, text3, "utf8");
+    writeFileSync7(tmp, text3, "utf8");
     renameSync3(tmp, file);
   } catch (e) {
     try {
@@ -5790,9 +6265,9 @@ function writeJsonAtomic(file, data, { schema = null, spacing = 2 } = {}) {
 function backupJsonFile(file, { backupDir = null, label = "bak" } = {}) {
   assertPath(file);
   if (!existsSync11(file)) return null;
-  const dir = backupDir || dirname8(file);
+  const dir = backupDir || dirname9(file);
   try {
-    mkdirSync7(dir, { recursive: true });
+    mkdirSync8(dir, { recursive: true });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
     const base = basename2(file);
     let dest = join10(dir, `${base}.${label}-${stamp}`);
@@ -6031,8 +6506,8 @@ var init_agent_registry = __esm({
 });
 
 // src/formation/role-manager.mjs
-import { existsSync as existsSync12, mkdirSync as mkdirSync8, readFileSync as readFileSync9, renameSync as renameSync4, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname9 } from "node:path";
+import { existsSync as existsSync12, mkdirSync as mkdirSync9, readFileSync as readFileSync9, renameSync as renameSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { dirname as dirname10 } from "node:path";
 function normalizeCustomRole(input = {}) {
   const id = String(input.id ?? "").trim().toLowerCase();
   if (!ID_PATTERN.test(id)) throw new RoleError("\u804C\u4F4D id \u53EA\u80FD\u7528\u5C0F\u5199\u5B57\u6BCD/\u6570\u5B57/\u8FDE\u5B57\u7B26/\u4E0B\u5212\u7EBF\uFF0C2\u201340 \u4F4D", { field: "id" });
@@ -6266,9 +6741,9 @@ var init_role_manager = __esm({
         }
       }
       #persist() {
-        mkdirSync8(dirname9(this.path), { recursive: true });
+        mkdirSync9(dirname10(this.path), { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}`;
-        writeFileSync7(tmp, JSON.stringify({ version: 1, roles: this.custom }, null, 2), "utf8");
+        writeFileSync8(tmp, JSON.stringify({ version: 1, roles: this.custom }, null, 2), "utf8");
         renameSync4(tmp, this.path);
       }
       list() {
@@ -6441,11 +6916,11 @@ var init_formation_validator = __esm({
 });
 
 // src/formation/team-manager.mjs
-import { existsSync as existsSync13, mkdirSync as mkdirSync9, readFileSync as readFileSync10, renameSync as renameSync5, writeFileSync as writeFileSync8 } from "node:fs";
-import { dirname as dirname10 } from "node:path";
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { existsSync as existsSync13, mkdirSync as mkdirSync10, readFileSync as readFileSync10, renameSync as renameSync5, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname11 } from "node:path";
+import { randomUUID as randomUUID6 } from "node:crypto";
 function genTeamId() {
-  return `team-${Date.now().toString(36)}${randomUUID5().slice(0, 4)}`;
+  return `team-${Date.now().toString(36)}${randomUUID6().slice(0, 4)}`;
 }
 function normalizeSlot(raw, idx, used) {
   const roleId = clampText2(raw?.roleId, 60);
@@ -6536,9 +7011,9 @@ var init_team_manager = __esm({
         }
       }
       #persist() {
-        mkdirSync9(dirname10(this.path), { recursive: true });
+        mkdirSync10(dirname11(this.path), { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}`;
-        writeFileSync8(tmp, JSON.stringify({ version: 1, teams: this.teams }, null, 2), "utf8");
+        writeFileSync9(tmp, JSON.stringify({ version: 1, teams: this.teams }, null, 2), "utf8");
         renameSync5(tmp, this.path);
       }
       list() {
@@ -6842,9 +7317,9 @@ var init_collaborator_matcher = __esm({
 });
 
 // src/formation/formation-snapshot.mjs
-import { existsSync as existsSync14, mkdirSync as mkdirSync10, readFileSync as readFileSync11, readdirSync as readdirSync2, renameSync as renameSync6, writeFileSync as writeFileSync9 } from "node:fs";
+import { existsSync as existsSync14, mkdirSync as mkdirSync11, readFileSync as readFileSync11, readdirSync as readdirSync2, renameSync as renameSync6, writeFileSync as writeFileSync10 } from "node:fs";
 import { join as join11, resolve as resolve4, sep } from "node:path";
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 function sessionDirOf(sessionsRoot, sessionId) {
   const id = String(sessionId ?? "").trim();
   if (!SESSION_ID_PATTERN.test(id)) throw new SnapshotError("\u975E\u6CD5\u4F1A\u8BDD id\uFF08\u53EA\u5141\u8BB8\u5B57\u6BCD/\u6570\u5B57/\u4E2D\u6587/_-\uFF0C1\u201380 \u4F4D\uFF09", { field: "sessionId" });
@@ -6854,9 +7329,9 @@ function sessionDirOf(sessionsRoot, sessionId) {
   return dir;
 }
 function writeJsonAtomic2(file, data) {
-  mkdirSync10(resolve4(file, ".."), { recursive: true });
+  mkdirSync11(resolve4(file, ".."), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
-  writeFileSync9(tmp, JSON.stringify(data, null, 2), "utf8");
+  writeFileSync10(tmp, JSON.stringify(data, null, 2), "utf8");
   renameSync6(tmp, file);
 }
 function readJson2(file, fallback) {
@@ -6912,7 +7387,7 @@ function buildFormationSnapshot({ team, roles = [], agents = [], label = "", rea
   const metaIn = metadata && typeof metadata === "object" ? metadata : {};
   return {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
-    snapshotId: `fmt-${Date.now().toString(36)}${randomUUID6().slice(0, 4)}`,
+    snapshotId: `fmt-${Date.now().toString(36)}${randomUUID7().slice(0, 4)}`,
     metadata: {
       source: String(metaIn.source ?? "team").trim().slice(0, 40) || "team",
       teamStatus: team?.status ?? null,
@@ -7015,7 +7490,7 @@ var init_formation_snapshot = __esm({
 });
 
 // src/formation/event-envelope.mjs
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 function makeEventEnvelope(eventType, fields = {}) {
   const timestamp = fields.timestamp ?? fields.at ?? (/* @__PURE__ */ new Date()).toISOString();
   const taskId = fields.taskId ?? fields.parentTaskId ?? null;
@@ -7042,7 +7517,7 @@ function makeEventEnvelope(eventType, fields = {}) {
   }
   return {
     ...fields,
-    eventId: fields.eventId ?? `evt-${Date.now().toString(36)}-${randomUUID7().slice(0, 8)}`,
+    eventId: fields.eventId ?? `evt-${Date.now().toString(36)}-${randomUUID8().slice(0, 8)}`,
     traceId,
     taskId,
     attemptId: fields.attemptId ?? null,
@@ -7063,9 +7538,9 @@ var init_event_envelope = __esm({
 });
 
 // src/formation/task-engine.mjs
-import { appendFileSync as appendFileSync3, existsSync as existsSync15, mkdirSync as mkdirSync11, readFileSync as readFileSync12, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname11, join as join12 } from "node:path";
-import { randomUUID as randomUUID8, randomBytes, createHash as createHash3 } from "node:crypto";
+import { appendFileSync as appendFileSync3, existsSync as existsSync15, mkdirSync as mkdirSync12, readFileSync as readFileSync12, writeFileSync as writeFileSync11 } from "node:fs";
+import { dirname as dirname12, join as join12 } from "node:path";
+import { randomUUID as randomUUID9, randomBytes, createHash as createHash3 } from "node:crypto";
 function restoreTaskSnapshot(task, before) {
   for (const k of Object.keys(task)) delete task[k];
   Object.assign(task, before);
@@ -7226,7 +7701,7 @@ var init_task_engine = __esm({
       constructor(opts = {}) {
         if (!opts.path) throw new Error("TaskEngine \u9700\u8981 path");
         this.path = opts.path;
-        this.dir = dirname11(opts.path);
+        this.dir = dirname12(opts.path);
         this.resultsDir = opts.resultsDir ?? join12(this.dir, "results");
         this.auditPath = opts.auditPath ?? join12(this.dir, "formation-tasks.jsonl");
         this.dispatcher = opts.dispatcher ?? null;
@@ -7411,7 +7886,7 @@ var init_task_engine = __esm({
       }
       #audit(event) {
         try {
-          mkdirSync11(dirname11(this.auditPath), { recursive: true });
+          mkdirSync12(dirname12(this.auditPath), { recursive: true });
           const liveTask = event?.taskId ? this.tasks.get(String(event.taskId)) : null;
           const fields = {
             ...event,
@@ -7503,7 +7978,7 @@ var init_task_engine = __esm({
         const approvalTimeout = Number(input.approvalTimeoutMs) > 0 ? Number(input.approvalTimeoutMs) : this.approvalTimeoutMs;
         const at = nowIso();
         const initialStatus = requiresApproval ? ENGINE_STATUS.WAITING_APPROVAL : ENGINE_STATUS.QUEUED;
-        const taskId = `ft-${Date.now().toString(36)}-${randomUUID8().slice(0, 6)}`;
+        const taskId = `ft-${Date.now().toString(36)}-${randomUUID9().slice(0, 6)}`;
         const promptSha256 = createHash3("sha256").update(`${prompt.slice(0, 2e4)}
 ${targetMemberId}`).digest("hex");
         const approvalNonce = requiresApproval ? this.#newApprovalNonce() : null;
@@ -7776,7 +8251,7 @@ ${targetMemberId}`).digest("hex");
         this.memberBusy.add(task.targetMemberId);
         const beforeAttempt = clone3(task);
         const attemptNumber = (task.attempts ?? 0) + 1;
-        const attemptId = `att-${Date.now().toString(36)}-${randomUUID8().slice(0, 6)}`;
+        const attemptId = `att-${Date.now().toString(36)}-${randomUUID9().slice(0, 6)}`;
         const attemptAt = nowIso();
         task.attemptRecords = Array.isArray(task.attemptRecords) ? task.attemptRecords : [];
         task.attemptRecords.push({
@@ -7886,9 +8361,9 @@ ${String(snapshot.targetMemberId ?? "")}`).digest("hex");
         }
       }
       #storeResult(task, normalized) {
-        mkdirSync11(this.resultsDir, { recursive: true });
+        mkdirSync12(this.resultsDir, { recursive: true });
         const resultPath = join12(this.resultsDir, `${task.taskId}.txt`);
-        writeFileSync10(resultPath, normalized.output, "utf8");
+        writeFileSync11(resultPath, normalized.output, "utf8");
         const summary = normalized.summary || normalized.output.slice(0, SUMMARY_CHARS);
         return {
           summary: summary.slice(0, SUMMARY_CHARS),
@@ -8251,11 +8726,11 @@ var init_collab_modes = __esm({
 
 // src/formation/machine-check.mjs
 import { spawn } from "node:child_process";
-import { resolve as resolve5, sep as sep2, basename as basename3, dirname as dirname12, join as join13, isAbsolute as isAbsolute2 } from "node:path";
+import { resolve as resolve5, sep as sep2, basename as basename3, dirname as dirname13, join as join13, isAbsolute as isAbsolute2 } from "node:path";
 import { existsSync as existsSync16, realpathSync as realpathSync2, readFileSync as readFileSync13, statSync as statSync5 } from "node:fs";
 import { createHash as createHash4 } from "node:crypto";
 function trustedRoots() {
-  const roots = [dirname12(process.execPath)];
+  const roots = [dirname13(process.execPath)];
   if (IS_WIN) {
     if (process.env.ProgramFiles) roots.push(process.env.ProgramFiles);
     if (process.env["ProgramFiles(x86)"]) roots.push(process.env["ProgramFiles(x86)"]);
@@ -8286,7 +8761,7 @@ function resolveCommandPath(command) {
     }
     return null;
   }
-  const dirs = [dirname12(process.execPath), ...String(process.env.PATH ?? "").split(IS_WIN ? ";" : ":").filter(Boolean)];
+  const dirs = [dirname13(process.execPath), ...String(process.env.PATH ?? "").split(IS_WIN ? ";" : ":").filter(Boolean)];
   for (const d of dirs) for (const ext of exts) {
     const p = join13(d, command + ext);
     if (existsSync16(p)) return p;
@@ -8422,7 +8897,7 @@ function runOne(check, { defaultCwd, timeoutMs, allowed, workspaceReal }) {
     let spawnCmd = realExe;
     let spawnArgs = check.args;
     if (IS_WIN && /\.(cmd|bat)$/i.test(realExe)) {
-      const dir = dirname12(realExe);
+      const dir = dirname13(realExe);
       const entryMap = {
         npm: [join13(dir, "node_modules", "npm", "bin", "npm-cli.js")],
         npx: [join13(dir, "node_modules", "npm", "bin", "npx-cli.js")],
@@ -8806,9 +9281,9 @@ var init_stage6 = __esm({
 });
 
 // src/formation/workflow-manager.mjs
-import { existsSync as existsSync17, mkdirSync as mkdirSync12, readFileSync as readFileSync14, renameSync as renameSync7, writeFileSync as writeFileSync11 } from "node:fs";
-import { dirname as dirname13 } from "node:path";
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { existsSync as existsSync17, mkdirSync as mkdirSync13, readFileSync as readFileSync14, renameSync as renameSync7, writeFileSync as writeFileSync12 } from "node:fs";
+import { dirname as dirname14 } from "node:path";
+import { randomUUID as randomUUID10 } from "node:crypto";
 function parseVerdict(text3) {
   const lines = String(text3 ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const lastLine = lines[lines.length - 1] ?? "";
@@ -8859,9 +9334,9 @@ var init_workflow_manager = __esm({
         }
       }
       #persist() {
-        mkdirSync12(dirname13(this.path), { recursive: true });
+        mkdirSync13(dirname14(this.path), { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}`;
-        writeFileSync11(tmp, JSON.stringify({ version: 1, workflows: [...this.workflows.values()] }, null, 2), "utf8");
+        writeFileSync12(tmp, JSON.stringify({ version: 1, workflows: [...this.workflows.values()] }, null, 2), "utf8");
         renameSync7(tmp, this.path);
       }
       get(id) {
@@ -8883,7 +9358,7 @@ var init_workflow_manager = __esm({
         const config = input.config && typeof input.config === "object" ? clone4(input.config) : {};
         const at = nowIso2();
         const wf = {
-          workflowId: `wf-${Date.now().toString(36)}-${randomUUID9().slice(0, 6)}`,
+          workflowId: `wf-${Date.now().toString(36)}-${randomUUID10().slice(0, 6)}`,
           version: 1,
           mode,
           sessionId: input.sessionId ? String(input.sessionId).slice(0, 80) : null,
@@ -9399,9 +9874,9 @@ ${wf.lastFeedback || "\uFF08\u65E0\u53CD\u9988\uFF09"}
 });
 
 // src/formation/help-request.mjs
-import { appendFileSync as appendFileSync4, existsSync as existsSync18, mkdirSync as mkdirSync13, readFileSync as readFileSync15, renameSync as renameSync8, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname14 } from "node:path";
-import { randomUUID as randomUUID10, createHash as createHash5 } from "node:crypto";
+import { appendFileSync as appendFileSync4, existsSync as existsSync18, mkdirSync as mkdirSync14, readFileSync as readFileSync15, renameSync as renameSync8, writeFileSync as writeFileSync13 } from "node:fs";
+import { dirname as dirname15 } from "node:path";
+import { randomUUID as randomUUID11, createHash as createHash5 } from "node:crypto";
 function classifyReason(text3 = "") {
   const t = String(text3 ?? "");
   if (/审查|复核|评审|验收|review|check/i.test(t)) return "NEED_REVIEW";
@@ -9539,16 +10014,16 @@ var init_help_request = __esm({
         }
       }
       #persist() {
-        const dir = dirname14(this.path);
-        if (!existsSync18(dir)) mkdirSync13(dir, { recursive: true });
+        const dir = dirname15(this.path);
+        if (!existsSync18(dir)) mkdirSync14(dir, { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}`;
-        writeFileSync12(tmp, JSON.stringify({ version: 1, updatedAt: nowIso3(), requests: [...this.requests.values()] }, null, 2), "utf8");
+        writeFileSync13(tmp, JSON.stringify({ version: 1, updatedAt: nowIso3(), requests: [...this.requests.values()] }, null, 2), "utf8");
         renameSync8(tmp, this.path);
       }
       #audit(event) {
         try {
-          const dir = dirname14(this.auditPath);
-          if (!existsSync18(dir)) mkdirSync13(dir, { recursive: true });
+          const dir = dirname15(this.auditPath);
+          if (!existsSync18(dir)) mkdirSync14(dir, { recursive: true });
           let parentTaskId = event.parentTaskId ?? null;
           if (!parentTaskId && event.requestId) {
             try {
@@ -9620,7 +10095,7 @@ var init_help_request = __esm({
           throw new HelpRequestError(`\u540C\u4E00\u7236\u4EFB\u52A1\u6C42\u52A9\u6B21\u6570\u5DF2\u8FBE\u4E0A\u9650 ${this.maxAutoRequestsPerTask}`, { status: 429, code: "HELP_LIMIT_EXCEEDED", field: "parentTaskId", details: { used, max: this.maxAutoRequestsPerTask } });
         }
         const at = nowIso3();
-        const requestId = `hr-${now2.toString(36)}-${randomUUID10().slice(0, 6)}`;
+        const requestId = `hr-${now2.toString(36)}-${randomUUID11().slice(0, 6)}`;
         const status = input.status && HELP_STATUS[String(input.status).toUpperCase()] ? String(input.status).toUpperCase() : HELP_STATUS.REQUESTED;
         const request = {
           requestId,
@@ -9749,9 +10224,9 @@ var init_help_request = __esm({
 });
 
 // src/formation/invitation-manager.mjs
-import { appendFileSync as appendFileSync5, existsSync as existsSync19, mkdirSync as mkdirSync14, readFileSync as readFileSync16, renameSync as renameSync9, writeFileSync as writeFileSync13 } from "node:fs";
-import { dirname as dirname15 } from "node:path";
-import { randomUUID as randomUUID11, createHash as createHash6 } from "node:crypto";
+import { appendFileSync as appendFileSync5, existsSync as existsSync19, mkdirSync as mkdirSync15, readFileSync as readFileSync16, renameSync as renameSync9, writeFileSync as writeFileSync14 } from "node:fs";
+import { dirname as dirname16 } from "node:path";
+import { randomUUID as randomUUID12, createHash as createHash6 } from "node:crypto";
 function evaluateInvitationPolicy({ riskLevel = "low", policy = {} } = {}) {
   const forbiddenLevels = Array.isArray(policy.forbiddenRiskLevels) ? policy.forbiddenRiskLevels : [];
   if (policy.forbidden === true || forbiddenLevels.includes(riskLevel)) return { action: "forbid", reason: "\u7B56\u7565\u7981\u6B62\u8BE5\u98CE\u9669\u7B49\u7EA7\u7684\u534F\u4F5C" };
@@ -9813,16 +10288,16 @@ var init_invitation_manager = __esm({
         }
       }
       #persist() {
-        const dir = dirname15(this.path);
-        if (!existsSync19(dir)) mkdirSync14(dir, { recursive: true });
+        const dir = dirname16(this.path);
+        if (!existsSync19(dir)) mkdirSync15(dir, { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}`;
-        writeFileSync13(tmp, JSON.stringify({ version: 1, updatedAt: nowIso4(), invitations: [...this.invitations.values()] }, null, 2), "utf8");
+        writeFileSync14(tmp, JSON.stringify({ version: 1, updatedAt: nowIso4(), invitations: [...this.invitations.values()] }, null, 2), "utf8");
         renameSync9(tmp, this.path);
       }
       #audit(event) {
         try {
-          const dir = dirname15(this.auditPath);
-          if (!existsSync19(dir)) mkdirSync14(dir, { recursive: true });
+          const dir = dirname16(this.auditPath);
+          if (!existsSync19(dir)) mkdirSync15(dir, { recursive: true });
           const inv = event.invitationId ? this.invitations.get(String(event.invitationId)) : null;
           const traceId = event.traceId ?? inv?.traceId ?? null;
           const fields = {
@@ -9882,7 +10357,7 @@ var init_invitation_manager = __esm({
         } else if (Number(input.ttlMs) > 0) expiresAtMs = now2 + Math.max(100, Math.min(Number(input.ttlMs), 24 * 3600 * 1e3));
         if (expiresAtMs <= now2) throw new InvitationError("\u9080\u8BF7\u8FC7\u671F\u65F6\u95F4\u5FC5\u987B\u665A\u4E8E\u5F53\u524D\u65F6\u95F4", { code: "BAD_EXPIRES_AT", field: "expiresAt" });
         const at = nowIso4();
-        const invitationId = `inv-${now2.toString(36)}-${randomUUID11().slice(0, 6)}`;
+        const invitationId = `inv-${now2.toString(36)}-${randomUUID12().slice(0, 6)}`;
         const invitation = {
           invitationId,
           requestId,
@@ -10006,9 +10481,9 @@ var init_invitation_manager = __esm({
 });
 
 // src/formation/dynamic-formation.mjs
-import { appendFileSync as appendFileSync6, existsSync as existsSync20, mkdirSync as mkdirSync15, readFileSync as readFileSync17, renameSync as renameSync10, writeFileSync as writeFileSync14 } from "node:fs";
-import { dirname as dirname16 } from "node:path";
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { appendFileSync as appendFileSync6, existsSync as existsSync20, mkdirSync as mkdirSync16, readFileSync as readFileSync17, renameSync as renameSync10, writeFileSync as writeFileSync15 } from "node:fs";
+import { dirname as dirname17 } from "node:path";
+import { randomUUID as randomUUID13 } from "node:crypto";
 function buildTempPermissions({ tempRole = "collaborator", request = {}, policy = {} } = {}) {
   const role = String(tempRole || "collaborator").toLowerCase();
   const tools = Array.isArray(request.requiredTools) ? request.requiredTools.map((x) => String(x).toLowerCase()) : [];
@@ -10089,16 +10564,16 @@ var init_dynamic_formation = __esm({
         }
       }
       #persist() {
-        const dir = dirname16(this.path);
-        if (!existsSync20(dir)) mkdirSync15(dir, { recursive: true });
+        const dir = dirname17(this.path);
+        if (!existsSync20(dir)) mkdirSync16(dir, { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}`;
-        writeFileSync14(tmp, JSON.stringify({ version: 1, updatedAt: nowIso5(), formations: [...this.formations.values()] }, null, 2), "utf8");
+        writeFileSync15(tmp, JSON.stringify({ version: 1, updatedAt: nowIso5(), formations: [...this.formations.values()] }, null, 2), "utf8");
         renameSync10(tmp, this.path);
       }
       #audit(event) {
         try {
-          const dir = dirname16(this.auditPath);
-          if (!existsSync20(dir)) mkdirSync15(dir, { recursive: true });
+          const dir = dirname17(this.auditPath);
+          if (!existsSync20(dir)) mkdirSync16(dir, { recursive: true });
           const f = event.formationId ? this.formations.get(String(event.formationId)) : null;
           const parentTaskId = event.parentTaskId ?? f?.parentTaskId ?? null;
           const fields = {
@@ -10179,7 +10654,7 @@ var init_dynamic_formation = __esm({
         const expiresAtMs = Number.isFinite(deadline) ? Math.min(deadline, now2 + ttl) : now2 + ttl;
         if (expiresAtMs <= now2) throw new DynamicFormationError("\u7236\u4EFB\u52A1/\u534F\u4F5C\u671F\u9650\u5DF2\u8FC7\u671F\uFF0C\u4E0D\u80FD\u521B\u5EFA\u52A8\u6001\u7F16\u961F", { status: 409, code: "COLLAB_EXPIRED", field: "deadline" });
         const at = nowIso5();
-        const formationId = `df-${now2.toString(36)}-${randomUUID12().slice(0, 6)}`;
+        const formationId = `df-${now2.toString(36)}-${randomUUID13().slice(0, 6)}`;
         const resolvedTempRole = str3(tempRole || request.requestedTempRole || "collaborator", 80);
         const tempPermissions = buildTempPermissions({ tempRole: resolvedTempRole, request, policy });
         const expiresAtIso = new Date(expiresAtMs).toISOString();
@@ -10370,9 +10845,9 @@ var init_dynamic_formation = __esm({
 });
 
 // src/formation/dynamic-subtask.mjs
-import { appendFileSync as appendFileSync7, existsSync as existsSync21, mkdirSync as mkdirSync16, readFileSync as readFileSync18, renameSync as renameSync11, statSync as statSync6, writeFileSync as writeFileSync15 } from "node:fs";
-import { dirname as dirname17, isAbsolute as isAbsolute3, join as join14 } from "node:path";
-import { randomUUID as randomUUID13, createHash as createHash7 } from "node:crypto";
+import { appendFileSync as appendFileSync7, existsSync as existsSync21, mkdirSync as mkdirSync17, readFileSync as readFileSync18, renameSync as renameSync11, statSync as statSync6, writeFileSync as writeFileSync16 } from "node:fs";
+import { dirname as dirname18, isAbsolute as isAbsolute3, join as join14 } from "node:path";
+import { randomUUID as randomUUID14, createHash as createHash7 } from "node:crypto";
 function extractJsonObject(text3) {
   let body = String(text3 ?? "");
   const reportIdx = body.lastIndexOf("## \u56DE\u62A5");
@@ -10595,16 +11070,16 @@ var init_dynamic_subtask = __esm({
         }
       }
       #persist() {
-        const dir = dirname17(this.path);
-        if (!existsSync21(dir)) mkdirSync16(dir, { recursive: true });
+        const dir = dirname18(this.path);
+        if (!existsSync21(dir)) mkdirSync17(dir, { recursive: true });
         const tmp = `${this.path}.tmp-${process.pid}`;
-        writeFileSync15(tmp, JSON.stringify({ version: 1, updatedAt: nowIso6(), subtasks: [...this.subtasks.values()] }, null, 2), "utf8");
+        writeFileSync16(tmp, JSON.stringify({ version: 1, updatedAt: nowIso6(), subtasks: [...this.subtasks.values()] }, null, 2), "utf8");
         renameSync11(tmp, this.path);
       }
       #audit(event) {
         try {
-          const dir = dirname17(this.auditPath);
-          if (!existsSync21(dir)) mkdirSync16(dir, { recursive: true });
+          const dir = dirname18(this.auditPath);
+          if (!existsSync21(dir)) mkdirSync17(dir, { recursive: true });
           const sid = event.subtaskId ?? event.newSubtaskId ?? event.oldSubtaskId ?? null;
           const s = sid ? this.subtasks.get(String(sid)) : null;
           const oldSub = event.oldSubtaskId ? this.subtasks.get(String(event.oldSubtaskId)) : null;
@@ -10719,7 +11194,7 @@ var init_dynamic_subtask = __esm({
           resultSchema: { status: "COMPLETED | FAILED | NEED_REWORK", summary: "\u975E\u7A7A\u6458\u8981\uFF08\u4EFB\u52A1\u8981\u6C42\u7684\u6B63\u6587/\u7ED3\u8BBA\u5199\u5728\u8FD9\u91CC\uFF09", artifacts: ["\u5B9E\u9645\u4EA7\u7269\u6587\u4EF6\u7EDD\u5BF9\u8DEF\u5F84\uFF08\u6CA1\u6709\u5219\u7A7A\u6570\u7EC4\uFF09"], evidence: "\u53EF\u9009\u8BC1\u636E" },
           instruction: "\u53EA\u5B8C\u6210\u4E0A\u8FF0\u5B50\u4EFB\u52A1\uFF0C\u4E0D\u8981\u8BFB\u53D6\u672A\u63D0\u4F9B\u7684\u4E0A\u4E0B\u6587\u6216\u51ED\u636E\uFF1B\u4EA7\u7269\u6587\u4EF6\u7684\u5185\u5BB9\u5FC5\u987B\u6309 resultSchema \u8FD4\u56DE\u4E00\u4E2A JSON \u5BF9\u8C61\uFF08summary \u4E2D\u5199\u7ED3\u8BBA/\u6B63\u6587\uFF0Cartifacts \u586B\u5B9E\u9645\u4EA7\u7269\u8DEF\u5F84\uFF09\uFF0C\u4E0D\u8981\u53EA\u5199\u8BF4\u660E\u6587\u3002"
         };
-        const subtaskId = `ds-${now2.toString(36)}-${randomUUID13().slice(0, 6)}`;
+        const subtaskId = `ds-${now2.toString(36)}-${randomUUID14().slice(0, 6)}`;
         minimalContext.subtaskId = subtaskId;
         const prompt = [
           `\u3010V2.3 \u52A8\u6001\u5B50\u4EFB\u52A1\u3011${objective}`,
@@ -11064,7 +11539,7 @@ var init_dynamic_subtask = __esm({
 });
 
 // src/formation/dynamic-collab.mjs
-import { appendFileSync as appendFileSync8, existsSync as existsSync22, mkdirSync as mkdirSync17, readFileSync as readFileSync19 } from "node:fs";
+import { appendFileSync as appendFileSync8, existsSync as existsSync22, mkdirSync as mkdirSync18, readFileSync as readFileSync19 } from "node:fs";
 import { join as join15 } from "node:path";
 var DynamicCollabError, clone9, nowIso7, str5, DynamicCollaboration;
 var init_dynamic_collab = __esm({
@@ -11097,7 +11572,7 @@ var init_dynamic_collab = __esm({
         this.agentsProvider = opts.agentsProvider ?? (async () => []);
         this.workspaceRoot = opts.workspaceRoot ?? process.cwd();
         this.auditPath = join15(this.dir, "audit.jsonl");
-        if (!existsSync22(this.dir)) mkdirSync17(this.dir, { recursive: true });
+        if (!existsSync22(this.dir)) mkdirSync18(this.dir, { recursive: true });
         this.invitationPolicy = {
           autoAccept: opts.invitationPolicy?.autoAccept === true,
           autoAcceptRiskLevels: Array.isArray(opts.invitationPolicy?.autoAcceptRiskLevels) ? opts.invitationPolicy.autoAcceptRiskLevels : ["low"],
@@ -11711,7 +12186,7 @@ var init_dynamic_collab = __esm({
 // src/formation/acceptance-sandbox.mjs
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { createHash as createHash8 } from "node:crypto";
-import { chmodSync as chmodSync2, copyFileSync as copyFileSync2, existsSync as existsSync23, lstatSync, mkdirSync as mkdirSync18, readdirSync as readdirSync3, readFileSync as readFileSync20, statSync as statSync7, writeFileSync as writeFileSync16 } from "node:fs";
+import { chmodSync as chmodSync2, copyFileSync as copyFileSync2, existsSync as existsSync23, lstatSync, mkdirSync as mkdirSync19, readdirSync as readdirSync3, readFileSync as readFileSync20, statSync as statSync7, writeFileSync as writeFileSync17 } from "node:fs";
 import { join as join16, relative, resolve as resolve6, sep as sep3 } from "node:path";
 function setTreeReadOnly(rootDir, readOnly) {
   if (process.platform === "win32") {
@@ -11748,7 +12223,7 @@ function createAcceptanceSnapshot({ sourceRoot, acceptanceRoot, runId = null, ex
   const snapshotRoot = join16(accRoot, id);
   const workspaceRoot = join16(snapshotRoot, "workspace");
   if (existsSync23(workspaceRoot)) throw new AcceptanceSnapshotError(`\u9A8C\u6536\u5FEB\u7167\u5DF2\u5B58\u5728\uFF1A${workspaceRoot}`, { code: "SNAPSHOT_EXISTS" });
-  mkdirSync18(workspaceRoot, { recursive: true });
+  mkdirSync19(workspaceRoot, { recursive: true });
   const excluded = new Set([...DEFAULT_EXCLUDES, ...Array.isArray(exclude) ? exclude : []].map((x) => String(x)));
   const files = [];
   const skipped = [];
@@ -11775,7 +12250,7 @@ function createAcceptanceSnapshot({ sourceRoot, acceptanceRoot, runId = null, ex
         continue;
       }
       const dest = join16(workspaceRoot, rel.split("/").join(sep3));
-      mkdirSync18(join16(dest, ".."), { recursive: true });
+      mkdirSync19(join16(dest, ".."), { recursive: true });
       copyFileSync2(abs, dest);
       files.push({ path: rel, bytes: st.size, sha256: sha256File(abs) });
       totalBytes += st.size;
@@ -11797,7 +12272,7 @@ function createAcceptanceSnapshot({ sourceRoot, acceptanceRoot, runId = null, ex
   };
   const manifestPath = join16(snapshotRoot, "manifest.json");
   const manifestText = JSON.stringify(manifest, null, 2);
-  writeFileSync16(manifestPath, manifestText, "utf8");
+  writeFileSync17(manifestPath, manifestText, "utf8");
   const manifestSha256 = createHash8("sha256").update(manifestText, "utf8").digest("hex");
   let readOnlyResult = null;
   if (lockReadOnly) {
@@ -12346,9 +12821,9 @@ var init_activity = __esm({
 });
 
 // src/panel/workbench.mjs
-import { existsSync as existsSync25, mkdirSync as mkdirSync19, readFileSync as readFileSync22, readdirSync as readdirSync5, realpathSync as realpathSync3, renameSync as renameSync12, rmSync as rmSync2, rmdirSync, statSync as statSync9, writeFileSync as writeFileSync17 } from "node:fs";
+import { existsSync as existsSync25, mkdirSync as mkdirSync20, readFileSync as readFileSync22, readdirSync as readdirSync5, realpathSync as realpathSync3, renameSync as renameSync12, rmSync as rmSync2, rmdirSync, statSync as statSync9, writeFileSync as writeFileSync18 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename as basename4, dirname as dirname18, extname, isAbsolute as isAbsolute4, join as join18, relative as relative3, resolve as resolve8, sep as sep4 } from "node:path";
+import { basename as basename4, dirname as dirname19, extname, isAbsolute as isAbsolute4, join as join18, relative as relative3, resolve as resolve8, sep as sep4 } from "node:path";
 import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
 function readJsonSafe2(path, fallback = null) {
@@ -12506,8 +12981,8 @@ function dispatch({ controller, sessionsRoot, lock, jobs, hub, log, agentTasks =
     }
   };
   try {
-    mkdirSync19(artifactsDir, { recursive: true });
-    writeFileSync17(join18(session.dir, "tasks.json"), JSON.stringify(tasks, null, 2), "utf8");
+    mkdirSync20(artifactsDir, { recursive: true });
+    writeFileSync18(join18(session.dir, "tasks.json"), JSON.stringify(tasks, null, 2), "utf8");
     jobs.start({
       sessionId: session.id,
       dir: session.dir,
@@ -12544,7 +13019,7 @@ function dispatch({ controller, sessionsRoot, lock, jobs, hub, log, agentTasks =
   const review = body.autoReview;
   if (review && typeof review === "object" && review.driverId) {
     try {
-      writeFileSync17(join18(session.dir, "auto-review.json"), JSON.stringify({
+      writeFileSync18(join18(session.dir, "auto-review.json"), JSON.stringify({
         state: "pending",
         driverId: String(review.driverId).slice(0, 80),
         duty: typeof review.duty === "string" ? review.duty.slice(0, 600) : "",
@@ -12985,8 +13460,8 @@ var init_workbench = __esm({
         let held = false;
         while (!held) {
           try {
-            mkdirSync19(dirname18(this.lockPath), { recursive: true });
-            mkdirSync19(dir);
+            mkdirSync20(dirname19(this.lockPath), { recursive: true });
+            mkdirSync20(dir);
             held = true;
           } catch (e) {
             if (e.code !== "EEXIST") return { ok: false, error: e.message };
@@ -13099,7 +13574,7 @@ var init_workbench = __esm({
       #persist() {
         try {
           const tmp = `${this.lockPath}.tmp-${this.pid}`;
-          writeFileSync17(tmp, JSON.stringify(this.state ?? null, null, 2), "utf8");
+          writeFileSync18(tmp, JSON.stringify(this.state ?? null, null, 2), "utf8");
           renameSync12(tmp, this.lockPath);
         } catch (error) {
           this.log({ at: (/* @__PURE__ */ new Date()).toISOString(), action: "gui-lock-persist-failed", error: error?.message ?? String(error) });
@@ -13284,8 +13759,8 @@ data: ${JSON.stringify(payload)}
 });
 
 // src/panel/presets.mjs
-import { existsSync as existsSync26, mkdirSync as mkdirSync20, readFileSync as readFileSync23, renameSync as renameSync13, writeFileSync as writeFileSync18, copyFileSync as copyFileSync3 } from "node:fs";
-import { dirname as dirname19, isAbsolute as isAbsolute5, join as join19 } from "node:path";
+import { existsSync as existsSync26, mkdirSync as mkdirSync21, readFileSync as readFileSync23, renameSync as renameSync13, writeFileSync as writeFileSync19, copyFileSync as copyFileSync3 } from "node:fs";
+import { dirname as dirname20, isAbsolute as isAbsolute5, join as join19 } from "node:path";
 function builtinThreeRoles() {
   return {
     id: "builtin-three-roles",
@@ -13643,7 +14118,7 @@ var init_presets = __esm({
       }
       /** 原子写：先写 .tmp 再 rename，覆盖前留 .bak。 */
       save() {
-        mkdirSync20(dirname19(this.path), { recursive: true });
+        mkdirSync21(dirname20(this.path), { recursive: true });
         if (existsSync26(this.path)) {
           try {
             copyFileSync3(this.path, `${this.path}.bak`);
@@ -13651,7 +14126,7 @@ var init_presets = __esm({
           }
         }
         const tmp = `${this.path}.tmp`;
-        writeFileSync18(tmp, JSON.stringify(this.data, null, 2), "utf8");
+        writeFileSync19(tmp, JSON.stringify(this.data, null, 2), "utf8");
         renameSync13(tmp, this.path);
         return this.data;
       }
@@ -13763,8 +14238,8 @@ var init_presets = __esm({
 });
 
 // src/panel/agentTasks.mjs
-import { existsSync as existsSync27, mkdirSync as mkdirSync21, readFileSync as readFileSync24, renameSync as renameSync14, writeFileSync as writeFileSync19, copyFileSync as copyFileSync4 } from "node:fs";
-import { dirname as dirname20 } from "node:path";
+import { existsSync as existsSync27, mkdirSync as mkdirSync22, readFileSync as readFileSync24, renameSync as renameSync14, writeFileSync as writeFileSync20, copyFileSync as copyFileSync4 } from "node:fs";
+import { dirname as dirname21 } from "node:path";
 function normalizeStatus2(s) {
   const v = str7(s, 20);
   if (!v) return "pending";
@@ -13830,7 +14305,7 @@ var init_agentTasks = __esm({
         return this.data;
       }
       save() {
-        mkdirSync21(dirname20(this.path), { recursive: true });
+        mkdirSync22(dirname21(this.path), { recursive: true });
         if (existsSync27(this.path)) {
           try {
             copyFileSync4(this.path, `${this.path}.bak`);
@@ -13838,7 +14313,7 @@ var init_agentTasks = __esm({
           }
         }
         const tmp = `${this.path}.tmp`;
-        writeFileSync19(tmp, JSON.stringify(this.data, null, 2), "utf8");
+        writeFileSync20(tmp, JSON.stringify(this.data, null, 2), "utf8");
         renameSync14(tmp, this.path);
       }
       #emit(run) {
@@ -13935,8 +14410,8 @@ var init_agentTasks = __esm({
 });
 
 // src/panel/memberBindings.mjs
-import { existsSync as existsSync28, mkdirSync as mkdirSync22, readFileSync as readFileSync25, renameSync as renameSync15, writeFileSync as writeFileSync20, copyFileSync as copyFileSync5 } from "node:fs";
-import { dirname as dirname21 } from "node:path";
+import { existsSync as existsSync28, mkdirSync as mkdirSync23, readFileSync as readFileSync25, renameSync as renameSync15, writeFileSync as writeFileSync21, copyFileSync as copyFileSync5 } from "node:fs";
+import { dirname as dirname22 } from "node:path";
 function text2(value, field, max, { required = true } = {}) {
   const out = String(value ?? "").trim();
   if (!out) {
@@ -14005,7 +14480,7 @@ var init_memberBindings = __esm({
         return this.data;
       }
       save() {
-        mkdirSync22(dirname21(this.path), { recursive: true });
+        mkdirSync23(dirname22(this.path), { recursive: true });
         if (existsSync28(this.path)) {
           try {
             copyFileSync5(this.path, `${this.path}.bak`);
@@ -14013,7 +14488,7 @@ var init_memberBindings = __esm({
           }
         }
         const tmp = `${this.path}.tmp`;
-        writeFileSync20(tmp, JSON.stringify(this.data, null, 2), "utf8");
+        writeFileSync21(tmp, JSON.stringify(this.data, null, 2), "utf8");
         renameSync15(tmp, this.path);
       }
       list() {
@@ -14051,7 +14526,7 @@ var init_memberBindings = __esm({
 });
 
 // src/panel/autoReview.mjs
-import { existsSync as existsSync29, readFileSync as readFileSync26, writeFileSync as writeFileSync21 } from "node:fs";
+import { existsSync as existsSync29, readFileSync as readFileSync26, writeFileSync as writeFileSync22 } from "node:fs";
 import { join as join20 } from "node:path";
 function buildReviewBody({ execSessionId, objective, tasks = [], results = [], activity = [], autoReview }) {
   const resultOf = new Map(results.map((r) => [r.taskId, r]));
@@ -14225,7 +14700,7 @@ var init_autoReview = __esm({
           prev = JSON.parse(readFileSync26(file, "utf8"));
         } catch {
         }
-        writeFileSync21(file, JSON.stringify({ ...prev, ...patch }, null, 2), "utf8");
+        writeFileSync22(file, JSON.stringify({ ...prev, ...patch }, null, 2), "utf8");
       }
       #note(dir, summary) {
         try {
@@ -15256,7 +15731,7 @@ var init_prompt = __esm({
 });
 
 // src/room/store.mjs
-import { mkdirSync as mkdirSync23, appendFileSync as appendFileSync10, existsSync as existsSync31, readFileSync as readFileSync28, writeFileSync as writeFileSync22 } from "node:fs";
+import { mkdirSync as mkdirSync24, appendFileSync as appendFileSync10, existsSync as existsSync31, readFileSync as readFileSync28, writeFileSync as writeFileSync23 } from "node:fs";
 import { join as join21 } from "node:path";
 var RoomStore;
 var init_store = __esm({
@@ -15272,8 +15747,8 @@ var init_store = __esm({
       create(roomId, meta, events) {
         const dir = this.dirOf(roomId);
         if (existsSync31(dir)) throw new Error(`\u623F\u95F4\u5DF2\u5B58\u5728\uFF1A${roomId}`);
-        mkdirSync23(dir, { recursive: true });
-        writeFileSync22(join21(dir, "meta.json"), JSON.stringify(meta, null, 2), "utf8");
+        mkdirSync24(dir, { recursive: true });
+        writeFileSync23(join21(dir, "meta.json"), JSON.stringify(meta, null, 2), "utf8");
         this.append(roomId, events);
         return dir;
       }
@@ -17008,7 +17483,7 @@ var init_workbenchClient = __esm({
 });
 
 // src/room/taskAgent.mjs
-import { appendFileSync as appendFileSync11, mkdirSync as mkdirSync24 } from "node:fs";
+import { appendFileSync as appendFileSync11, mkdirSync as mkdirSync25 } from "node:fs";
 import { join as join22 } from "node:path";
 function deliveryContract(pending, light = false) {
   const allowed = pending?.allowedActions ?? [];
@@ -17088,7 +17563,7 @@ var init_taskAgent = __esm({
           attempt: entry.attempt ?? 1,
           error: entry.error ?? null
         };
-        mkdirSync24(this.dir, { recursive: true });
+        mkdirSync25(this.dir, { recursive: true });
         appendFileSync11(this.path, `${JSON.stringify(record)}
 `, "utf8");
         return record;
@@ -17407,20 +17882,20 @@ var init_conversationResolve = __esm({
 // src/room/manualAgent.mjs
 import {
   existsSync as existsSync32,
-  mkdirSync as mkdirSync25,
+  mkdirSync as mkdirSync26,
   readFileSync as readFileSync29,
   renameSync as renameSync16,
   unlinkSync,
-  writeFileSync as writeFileSync23
+  writeFileSync as writeFileSync24
 } from "node:fs";
 import { join as join23 } from "node:path";
-import { randomUUID as randomUUID14 } from "node:crypto";
+import { randomUUID as randomUUID15 } from "node:crypto";
 function sleep4(ms) {
   return new Promise((resolve11) => setTimeout(resolve11, ms));
 }
 function writeJsonAtomic3(file, value) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync23(tmp, `${JSON.stringify(value, null, 2)}
+  writeFileSync24(tmp, `${JSON.stringify(value, null, 2)}
 `, "utf8");
   try {
     renameSync16(tmp, file);
@@ -17438,18 +17913,18 @@ function removeIfExists(file) {
   } catch {
   }
 }
-var DEFAULT_POLL_MS2, DEFAULT_TIMEOUT_MS2, ManualAgent;
+var DEFAULT_POLL_MS2, DEFAULT_TIMEOUT_MS3, ManualAgent;
 var init_manualAgent = __esm({
   "src/room/manualAgent.mjs"() {
     DEFAULT_POLL_MS2 = 300;
-    DEFAULT_TIMEOUT_MS2 = 30 * 60 * 1e3;
+    DEFAULT_TIMEOUT_MS3 = 30 * 60 * 1e3;
     ManualAgent = class {
       constructor({
         id,
         roomDir,
         ledger = null,
         pollMs = DEFAULT_POLL_MS2,
-        timeoutMs = DEFAULT_TIMEOUT_MS2,
+        timeoutMs = DEFAULT_TIMEOUT_MS3,
         now: now2 = () => Date.now(),
         onPending = null
       }) {
@@ -17467,8 +17942,8 @@ var init_manualAgent = __esm({
         this.actionPath = join23(this.dir, "action.json");
       }
       async act({ prompt, view }) {
-        mkdirSync25(this.dir, { recursive: true });
-        const actionId = randomUUID14();
+        mkdirSync26(this.dir, { recursive: true });
+        const actionId = randomUUID15();
         removeIfExists(this.actionPath);
         writeJsonAtomic3(this.pendingPath, {
           actionId,
@@ -17847,9 +18322,9 @@ var init_conversations_usage = __esm({
 });
 
 // src/panel/server.mjs
-import { closeSync, createReadStream, existsSync as existsSync35, fstatSync, mkdirSync as mkdirSync26, openSync, readFileSync as readFileSync32, readdirSync as readdirSync8, readSync, statSync as statSync10, writeFileSync as writeFileSync24 } from "node:fs";
+import { closeSync, createReadStream, existsSync as existsSync35, fstatSync, mkdirSync as mkdirSync27, openSync, readFileSync as readFileSync32, readdirSync as readdirSync8, readSync, statSync as statSync10, writeFileSync as writeFileSync25 } from "node:fs";
 import { createServer } from "node:http";
-import { dirname as dirname22, extname as extname2, join as join26, resolve as resolve9, sep as sep5 } from "node:path";
+import { dirname as dirname23, extname as extname2, join as join26, resolve as resolve9, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 function checkRequestSource(req) {
   const host = String(req.headers.host ?? "");
@@ -18257,9 +18732,9 @@ function submitManualSpeak(sessionsRoot, input = {}) {
     throw err;
   }
   const manualDir = join26(dir, "manual");
-  mkdirSync26(manualDir, { recursive: true });
+  mkdirSync27(manualDir, { recursive: true });
   try {
-    writeFileSync24(join26(manualDir, "action.json"), `${JSON.stringify({
+    writeFileSync25(join26(manualDir, "action.json"), `${JSON.stringify({
       actionId,
       actorId,
       content,
@@ -18432,7 +18907,7 @@ function createPanelServer(opts) {
   };
   const driverKindOf = (id) => controller.drivers.find((d) => d.id === id)?.kind ?? null;
   const presets = new PresetStore(opts.presetsPath ?? join26(sessionsRoot, ".presets.json"), { log, driverKindOf });
-  const configDir = opts.configDir ?? (opts.presetsPath ? dirname22(opts.presetsPath) : null);
+  const configDir = opts.configDir ?? (opts.presetsPath ? dirname23(opts.presetsPath) : null);
   const profileStore = new AgentProfileStore(opts.agentsPath ?? (configDir ? join26(configDir, "agents.json") : join26(sessionsRoot, ".agents.json")));
   const roleManager = new RoleManager(opts.rolesPath ?? (configDir ? join26(configDir, "roles.json") : join26(sessionsRoot, ".roles.json")));
   const teamManager = new TeamManager(opts.teamsPath ?? (configDir ? join26(configDir, "teams.json") : join26(sessionsRoot, ".teams.json")));
@@ -18454,7 +18929,7 @@ function createPanelServer(opts) {
     }
     const sid = task.sessionId && /^[\p{L}\p{N}_-]{1,80}$/u.test(task.sessionId) ? task.sessionId : "_formation_engine";
     const outputPath = join26(sessionsRoot, sid, "artifacts", `${task.taskId}.md`);
-    mkdirSync26(dirname22(outputPath), { recursive: true });
+    mkdirSync27(dirname23(outputPath), { recursive: true });
     const brief = task.context ? `${task.prompt}
 
 \u3010\u4EFB\u52A1\u80CC\u666F\u4E0E\u7EA6\u675F\u3011
@@ -19716,8 +20191,8 @@ ${task.context}` : task.prompt;
         ...patch.maxAutoRequestsPerTask !== void 0 ? { maxAutoRequestsPerTask: patch.maxAutoRequestsPerTask } : {}
       };
       try {
-        mkdirSync26(dirname22(v23ConfigPath), { recursive: true });
-        writeFileSync24(v23ConfigPath, JSON.stringify(next, null, 2), "utf8");
+        mkdirSync27(dirname23(v23ConfigPath), { recursive: true });
+        writeFileSync25(v23ConfigPath, JSON.stringify(next, null, 2), "utf8");
       } catch (e) {
         const err = new Error(`\u4FDD\u5B58 V2.3 \u8BBE\u7F6E\u5931\u8D25\uFF1A${e?.message ?? e}`);
         err.status = 500;
@@ -20566,8 +21041,17 @@ var init_configSchema = __esm({
       "timeoutMs",
       "healthTtlMs",
       "probePrompt",
-      "env"
+      "env",
       // workbuddy-cli
+      "baseUrl",
+      "apiKey",
+      "apiKeyEnv",
+      "healthTimeoutMs",
+      // openai-compatible
+      "systemPrompt",
+      "temperature",
+      "maxTokens",
+      "headers"
     ];
     SCHEMA = {
       _keys: ["$comment", "version", "sessionsRoot", "routePolicy", "scheduler", "panel", "notify", "drivers"],
@@ -20586,7 +21070,8 @@ var init_configSchema = __esm({
         _arr: {
           _keys: DRIVER_KEYS,
           capabilities: { _free: true },
-          env: { _free: true }
+          env: { _free: true },
+          headers: { _free: true }
         }
       }
     };
@@ -20595,9 +21080,9 @@ var init_configSchema = __esm({
 
 // src/cli.mjs
 var cli_exports = {};
-import { existsSync as existsSync36, mkdirSync as mkdirSync27, readFileSync as readFileSync33, writeFileSync as writeFileSync25 } from "node:fs";
+import { existsSync as existsSync36, mkdirSync as mkdirSync28, readFileSync as readFileSync33, writeFileSync as writeFileSync26 } from "node:fs";
 import { createServer as createNetServer } from "node:net";
-import { dirname as dirname23, join as join27, resolve as resolve10 } from "node:path";
+import { dirname as dirname24, join as join27, resolve as resolve10 } from "node:path";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 function loadConfig() {
   const candidates = [
@@ -20615,7 +21100,7 @@ function loadConfig() {
   for (const p of candidates) {
     if (existsSync36(p)) {
       rawText = readFileSync33(p, "utf8");
-      configDir = dirname23(resolve10(p));
+      configDir = dirname24(resolve10(p));
       break;
     }
   }
@@ -20623,7 +21108,7 @@ function loadConfig() {
     for (const p of exampleCandidates) {
       if (existsSync36(p)) {
         rawText = readFileSync33(p, "utf8");
-        configDir = dirname23(resolve10(p));
+        configDir = dirname24(resolve10(p));
         console.warn(`[agent-collab] \u672A\u627E\u5230 config/collab.json\uFF0C\u5F53\u524D\u4F7F\u7528\u793A\u4F8B\u914D\u7F6E ${p}\u3002\u5982\u9700\u81EA\u5B9A\u4E49\uFF0C\u8BF7\u590D\u5236\u4E3A config/collab.json \u6216\u8BBE\u7F6E AGENT_COLLAB_CONFIG\u3002`);
         break;
       }
@@ -21010,8 +21495,8 @@ async function startPanel(config, port) {
   if (actual !== base) console.log(`\u7AEF\u53E3 ${base} \u88AB\u5360\u7528\uFF0C\u9762\u677F\u6539\u7528 ${actual}`);
   const portFile = join27(config.sessionsRoot, ".panel-port.json");
   try {
-    mkdirSync27(config.sessionsRoot, { recursive: true });
-    writeFileSync25(portFile, JSON.stringify({
+    mkdirSync28(config.sessionsRoot, { recursive: true });
+    writeFileSync26(portFile, JSON.stringify({
       port: actual,
       url: info.url,
       pid: process.pid,
@@ -21088,7 +21573,7 @@ var init_cli = __esm({
     init_server();
     init_configSchema();
     init_assets();
-    HERE2 = dirname23(fileURLToPath6(import.meta.url));
+    HERE2 = dirname24(fileURLToPath6(import.meta.url));
     ROOT = resolve10(HERE2, "..");
     MOCK_TASKS = [
       {
