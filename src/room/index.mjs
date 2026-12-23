@@ -38,6 +38,7 @@ export {
   JOB_POLL_MS,
 } from './workbenchClient.mjs';
 export { WorkbenchTaskAgent, JsonlTurnLedger } from './taskAgent.mjs';
+export { InvokeRoomAgent } from './invokeAgent.mjs';
 export { QuickAgent } from './quickAgent.mjs';
 export { resolveRoomConversation } from './conversationResolve.mjs';
 export { ManualAgent } from './manualAgent.mjs';

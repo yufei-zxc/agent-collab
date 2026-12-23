@@ -15,3 +15,4 @@ export {
   fetchRemoteAgentCard,
   AgentDirectory,
 } from './agentCard.mjs';
+export { LOCK_STATE, ResourceLockManager, resolveResourceKey, resolveAutoOutputPath, invokeAgent } from './invoke.mjs';

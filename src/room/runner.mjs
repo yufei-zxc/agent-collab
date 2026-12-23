@@ -30,12 +30,13 @@ export const TURN_FAILED_PLACEHOLDER = '（本席未响应，已跳过）';
 export const MAX_CONSECUTIVE_FAILURES = 3;
 
 export class RoomRunner {
-  constructor({ store, ruleset, agents, clock, onEvent, random, roomId, stepTimeoutMs, onHeartbeat }) {
+  constructor({ store, ruleset, agents, clock, onEvent, eventBus = null, random, roomId, stepTimeoutMs, onHeartbeat }) {
     this.store = store;
     this.ruleset = ruleset;
     this.agents = agents instanceof Map ? agents : new Map(Object.entries(agents ?? {}));
     this.clock = clock ?? (() => 0);
     this.onEvent = onEvent ?? (() => {});
+    this.eventBus = eventBus ?? null;
     this.onHeartbeat = onHeartbeat ?? (() => {});
     this.random = random ?? (() => 0);
     this.roomId = roomId;
@@ -47,6 +48,30 @@ export class RoomRunner {
     this.consecutiveFailures = 0;
     this.state = null;
     this.seq = 1;
+  }
+
+  /**
+   * 统一事件派发：兼容旧 onEvent，同时按最小保序信封发往共享 EventBus（含 roomId / round / 递增 seq）。
+   * 任一回调或订阅者抛错均严格隔离，绝不打崩会议室推进。
+   */
+  #emitEvents(events) {
+    for (const e of events) {
+      try { this.onEvent(e); } catch { /* 外部监听抛错不影响房间推进 */ }
+      if (this.eventBus && typeof this.eventBus.emit === 'function') {
+        try {
+          this.eventBus.emit({
+            type: `room.${e.type}`,
+            roomId: this.roomId,
+            round: e.round ?? 0,
+            seq: e.seq,
+            phase: e.phase ?? null,
+            actorId: e.actorId ?? null,
+            at: e.at,
+            payload: e.payload,
+          });
+        } catch { /* EventBus/Hook 异常严格隔离 */ }
+      }
+    }
   }
 
   /** 给一次 Act 套墙钟上限。不传上限或传 0 就退化成原来的「无限等」。 */
@@ -154,7 +179,7 @@ export class RoomRunner {
         })),
       }, events);
     }
-    for (const e of events) this.onEvent(e);
+    this.#emitEvents(events);
     return { state, events };
   }
 
@@ -209,7 +234,7 @@ export class RoomRunner {
           this.state = rejected.state;
           this.seq = rejected.nextSeq;
           if (this.store) this.store.append(this.roomId, rejected.events);
-          for (const e of rejected.events) this.onEvent(e);
+          this.#emitEvents(rejected.events);
         } catch { /* 留痕失败不阻塞推进 */ }
       }
       return this.#skipFailedTurn(pending, error);
@@ -231,7 +256,7 @@ export class RoomRunner {
     // 只要真的推进了一手，连续失败计数就归零：偶发失败不该把整场会判死
     if (!action.failed && !action.timeout) this.consecutiveFailures = 0;
     if (this.store) this.store.append(this.roomId, result.events);
-    for (const e of result.events) this.onEvent(e);
+    this.#emitEvents(result.events);
     return result;
   }
 

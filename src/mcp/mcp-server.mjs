@@ -162,6 +162,106 @@ const TOOL_DEFS = [
     },
   },
   {
+    name: 'ask_agents',
+    description:
+      '异步并发向多个中立 Agent（如 agent1 / agent2）派发任务，不绑死特定厂商，不要求传 outputPath（缺省自动补齐）；立即返回批次 taskId 与初始状态，配合 get_task_status 轮询结果。受求助深度限制（depth >= 1 直接拒绝）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tasks: {
+          type: 'array',
+          description: '必填：并发派发的子任务列表',
+          items: {
+            type: 'object',
+            properties: {
+              agentId: { type: 'string', description: '必填：目标中立 Agent 标识（如 agent1 / agent2）' },
+              prompt: { type: 'string', description: '必填：子任务说明' },
+              title: { type: 'string', description: '可选：子任务标题' },
+              context: { type: 'string', description: '可选：任务背景与约束' },
+              timeoutMs: { type: 'number', description: '可选：单子任务超时毫秒数' },
+              outputPath: { type: 'string', description: '可选：产物路径，不传则自动生成' },
+            },
+            required: ['agentId', 'prompt'],
+          },
+        },
+        sessionId: { type: 'string', description: '可选：所属会话 id（用于产物归档目录）' },
+        requesterId: { type: 'string', description: '可选：调用方标识，默认 caller' },
+        depth: { type: 'number', description: '可选：当前求助深度，初次调用为 0；depth >= 1 将直接拒绝' },
+        parentTaskId: { type: 'string', description: '可选：来源父任务/子任务 id（用于识别嵌套求助深度）' },
+        idempotencyKey: { type: 'string', description: '可选：批次幂等键' },
+      },
+      required: ['tasks'],
+      additionalProperties: true,
+    },
+  },
+  {
+    name: 'get_task_status',
+    description:
+      '查询 ask_agents 返回的批次 taskId 的实时状态与结果：返回每个子任务状态（pending / running / succeeded / failed / timeout）、outputPath 与已产生输出；单个子任务失败或超时不影响同批其他子任务。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        taskId: { type: 'string', description: '必填：ask_agents 返回的批次 taskId' },
+        offset: { type: 'number', description: '可选：输出分页起始偏移，默认 0' },
+        limit: { type: 'number', description: '可选：每个子任务输出最大字符数，默认 4000' },
+      },
+      required: ['taskId'],
+      additionalProperties: true,
+    },
+  },
+  {
+    name: 'start_room',
+    description:
+      '异步发起多 Agent 会议室（支持 direct 直聊 / roundtable 圆桌 / quick 快聊），不绑死特定厂商，立即返回 roomId 与初始状态；配合 get_room_status 轮询发言记录与终局纪要。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: '必填：会议议题' },
+        format: { type: 'string', description: '可选：会议形式 direct（默认）/ roundtable / quick' },
+        members: {
+          type: 'array',
+          description: '必填：参与成员列表（至少 2 人），每项可为 { agentId, name?, title?, chair? } 或直接写 agentId 字符串',
+          items: {
+            oneOf: [
+              { type: 'string' },
+              {
+                type: 'object',
+                properties: {
+                  agentId: { type: 'string', description: '执行者成员 id（兼容 driverId）' },
+                  driverId: { type: 'string', description: '同 agentId' },
+                  name: { type: 'string', description: '可选：展示名，默认同 agentId' },
+                  title: { type: 'string', description: '可选：圆桌职位名' },
+                  chair: { type: 'boolean', description: '可选：是否为圆桌主席' },
+                  conversationId: { type: 'string', description: '可选：绑定会话 id' },
+                },
+              },
+            ],
+          },
+        },
+        passes: { type: 'number', description: '可选：direct/quick 每人发言遍数（1–3，默认 1）' },
+        rounds: { type: 'number', description: '可选：roundtable 讨论轮数（1–5，默认 1）' },
+        reviewRounds: { type: 'number', description: '可选：roundtable 总结轮数（1–3，默认 1）' },
+        summarizer: { type: 'string', description: '可选：roundtable 收尾人名字或座位号' },
+        seed: { type: 'number', description: '可选：随机种子' },
+      },
+      required: ['topic', 'members'],
+      additionalProperties: true,
+    },
+  },
+  {
+    name: 'get_room_status',
+    description:
+      '按 start_room 返回的 roomId 查询会议室实时状态、是否结束（done）、最新序号（latestSeq）与全部公开发言（speeches）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        roomId: { type: 'string', description: '必填：start_room 返回的 roomId' },
+      },
+      required: ['roomId'],
+      additionalProperties: true,
+    },
+  },
+  {
     name: 'request_help',
     description: 'V2.3 自主求助：当自己缺少能力/工具或需要复核时，向工作台发起结构化求助；服务端会做权限校验、成员匹配、邀请或策略自动接受并创建临时动态编队。功能开关默认关闭，关闭时返回 FEATURE_DISABLED。',
     inputSchema: {
@@ -348,6 +448,131 @@ async function callTool(name, args = {}) {
     audit({ event: 'result', tool: name, status: r.status, ok: r.ok, taskId: String(id) });
     return textResult(r.data, !r.ok);
   }
+  if (name === 'ask_agents') {
+    const depth = args.depth === undefined || args.depth === null ? 0 : Number(args.depth);
+    if (!Number.isFinite(depth) || depth < 0) {
+      return textResult({ ok: false, code: 'BAD_DEPTH', error: 'depth 必须是非负整数' }, true);
+    }
+    if (Math.floor(depth) >= 1) {
+      const rejected = {
+        ok: false,
+        code: 'HELP_DEPTH_EXCEEDED',
+        depth: Math.floor(depth),
+        error: `求助深度超限（depth=${Math.floor(depth)}）：仅允许 depth=0 发起并发求助（子任务携带 depth=1），禁止递归调用 ask_agents`,
+      };
+      audit({ event: 'result', tool: name, status: 409, ok: false, code: rejected.code, depth: rejected.depth });
+      return textResult(rejected, true);
+    }
+    if (!Array.isArray(args.tasks) || args.tasks.length === 0) {
+      return textResult({ ok: false, code: 'MISSING_TASKS', error: 'tasks 必须是非空数组' }, true);
+    }
+    const body = {
+      tasks: args.tasks,
+      sessionId: args.sessionId ? String(args.sessionId) : undefined,
+      requesterId: args.requesterId ? String(args.requesterId) : 'caller',
+      depth: Math.floor(depth),
+      parentTaskId: args.parentTaskId ? String(args.parentTaskId) : undefined,
+      idempotencyKey: args.idempotencyKey ? String(args.idempotencyKey) : undefined,
+    };
+    const r = await panelRequest('POST', '/api/formation/engine/ask-batch', body, 15000);
+    audit({ event: 'result', tool: name, status: r.status, ok: r.ok, taskId: r.data?.taskId ?? null, count: Array.isArray(args.tasks) ? args.tasks.length : 0 });
+    return textResult(r.data, !r.ok);
+  }
+  if (name === 'get_task_status') {
+    const id = args.taskId || args.id;
+    if (!id) return textResult({ ok: false, code: 'MISSING_TASK_ID', error: 'taskId 必填' }, true);
+    const params = new URLSearchParams({ id: String(id) });
+    if (args.offset !== undefined) params.set('offset', String(args.offset));
+    if (args.limit !== undefined) params.set('limit', String(args.limit));
+    const r = await panelRequest('GET', `/api/formation/engine/batch-status?${params.toString()}`, undefined, 15000);
+    audit({ event: 'result', tool: name, status: r.status, ok: r.ok, taskId: String(id) });
+    return textResult(r.data, !r.ok);
+  }
+  if (name === 'start_room') {
+    const topic = String(args.topic ?? '').trim();
+    if (!topic) return textResult({ ok: false, code: 'MISSING_TOPIC', error: 'topic 必填' }, true);
+    if (!Array.isArray(args.members) || args.members.length < 2) {
+      return textResult({ ok: false, code: 'BAD_MEMBERS', error: 'members 必须是至少包含 2 位成员的数组' }, true);
+    }
+    const format = String(args.format ?? 'direct').trim() || 'direct';
+    const members = args.members.map((m, idx) => {
+      if (typeof m === 'string') {
+        const id = m.trim();
+        return {
+          name: id || `成员${idx + 1}`,
+          driverId: id,
+          title: format === 'roundtable' ? `成员${idx + 1}` : '',
+        };
+      }
+      const driverId = String(m?.agentId ?? m?.driverId ?? '').trim();
+      const name = String(m?.name ?? driverId).trim() || `成员${idx + 1}`;
+      const title = m?.title != null && String(m.title).trim()
+        ? String(m.title).trim()
+        : (format === 'roundtable' ? (m?.chair ? '主席' : `成员${idx + 1}`) : '');
+      return {
+        name,
+        driverId,
+        title,
+        ...(m?.chair ? { chair: true } : {}),
+        ...(m?.conversationId ? { conversationId: String(m.conversationId) } : {}),
+      };
+    });
+    const body = {
+      topic,
+      format,
+      members,
+      ...(args.passes !== undefined ? { passes: Number(args.passes) } : {}),
+      ...(args.rounds !== undefined ? { rounds: Number(args.rounds) } : {}),
+      ...(args.reviewRounds !== undefined ? { reviewRounds: Number(args.reviewRounds) } : {}),
+      ...(args.summarizer !== undefined ? { summarizer: args.summarizer } : {}),
+      ...(args.seed !== undefined ? { seed: Number(args.seed) } : {}),
+    };
+    const r = await panelRequest('POST', '/api/rooms', body, 20000);
+    audit({ event: 'result', tool: name, status: r.status, ok: r.ok, roomId: r.data?.roomId ?? null, format });
+    if (!r.ok) return textResult(r.data, true);
+    return textResult({ ok: true, status: 'running', ...r.data }, false);
+  }
+  if (name === 'get_room_status') {
+    const roomId = String(args.roomId ?? args.id ?? '').trim();
+    if (!roomId) return textResult({ ok: false, code: 'MISSING_ROOM_ID', error: 'roomId 必填' }, true);
+    const r = await panelRequest('GET', `/api/room?id=${encodeURIComponent(roomId)}`, undefined, 15000);
+    audit({ event: 'result', tool: name, status: r.status, ok: r.ok, roomId });
+    if (!r.ok) return textResult(r.data, true);
+    const detail = r.data ?? {};
+    const events = Array.isArray(detail.events) ? detail.events : [];
+    const participants = Array.isArray(detail.room?.participants) ? detail.room.participants : [];
+    const nameOf = new Map(participants.map((p) => [p.id, p.name]));
+    const endedEvent = [...events].reverse().find((e) => e.type === 'game.ended') ?? null;
+    const latest = events.length ? events[events.length - 1] : null;
+    const speeches = events
+      .filter((e) => e.type === 'speech')
+      .map((e) => ({
+        seq: e.seq,
+        round: e.round ?? 0,
+        phase: e.phase ?? null,
+        actorId: e.actorId ?? null,
+        actorName: e.actorId ? (nameOf.get(e.actorId) ?? e.actorId) : null,
+        content: e.payload?.content ?? '',
+        at: e.at ?? null,
+      }));
+    const done = Boolean(endedEvent);
+    return textResult({
+      ok: true,
+      roomId: detail.room?.id ?? roomId,
+      topic: detail.room?.topic ?? null,
+      format: detail.room?.format ?? null,
+      status: done ? 'ended' : (detail.run?.live ? 'running' : 'stopped'),
+      done,
+      endedReason: endedEvent?.payload?.reason ?? null,
+      round: latest?.round ?? 0,
+      latestSeq: latest?.seq ?? 0,
+      speechCount: speeches.length,
+      speeches,
+      participants,
+      run: detail.run ?? { live: false },
+      events,
+    }, false);
+  }
 
   if (name === 'request_help') {
     const missing = ['parentTaskId', 'requesterId', 'taskDescription', 'expectedOutput'].filter((k) => !args[k]);
@@ -424,7 +649,7 @@ async function callTool(name, args = {}) {
   }
 
   audit({ event: 'unknown_tool', tool: String(name) });
-  return textResult(`未知工具：${name}（可用：hello_workspace / list_agents / ask_agent / get_result / cancel_task / request_help / dynamic_status / respond_invitation / dispatch_dynamic_subtask / verify_dynamic_subtask / cancel_dynamic_collab）`, true);
+  return textResult(`未知工具：${name}（可用：hello_workspace / list_agents / ask_agent / get_result / cancel_task / ask_agents / get_task_status / start_room / get_room_status / request_help / dynamic_status / respond_invitation / dispatch_dynamic_subtask / verify_dynamic_subtask / cancel_dynamic_collab）`, true);
 }
 
 async function handle(msg) {

@@ -18,6 +18,7 @@
  */
 import { closeSync, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentProfileStore, buildAgentRegistry, RegistryError } from '../formation/agent-registry.mjs';
@@ -34,6 +35,8 @@ import { runMachineChecks } from '../formation/machine-check.mjs';
 import { createAcceptanceSnapshot } from '../formation/acceptance-sandbox.mjs';
 import { computePerformance, suggestMembers, compareTeams, buildAcceptanceReport } from '../formation/stage6.mjs';
 import { waitForResult, normalizeStatus as normalizeDriverStatus } from '../drivers/MemberDriver.mjs';
+import { ResourceLockManager, resolveResourceKey, resolveAutoOutputPath, invokeAgent } from '../core/invoke.mjs';
+import { isGuiDriver } from '../shared/driverMeta.mjs';
 import { TASK_STATUS } from '../protocol/task.mjs';
 import { ApprovalStore, APPROVAL_STATUS } from '../controller/approvals.mjs';
 import { normalizeTask } from '../protocol/task.mjs';
@@ -60,6 +63,7 @@ import {
   submitAction,
   WorkbenchHttpClient,
   WorkbenchTaskAgent,
+  InvokeRoomAgent,
   QuickAgent,
   JsonlTurnLedger,
   ManualAgent,
@@ -115,6 +119,10 @@ const API_ROUTES = [
   { method: 'POST', path: '/api/formation/snapshots', body: ['sessionId', 'teamId', 'team', 'label', 'reason'], desc: '从模板或给定编队创建单次任务快照（严格校验，失败 422），固化到 sessions/{sessionId}/formation.json；再次创建生成新 revision 并留痕 history' },
   { method: 'GET', path: '/api/formation/engine/roster', query: ['sessionId'], desc: 'V2 任务引擎名册（list_agents 数据源）：成员真实状态/能力/可担任职位 + 职位 + 该会话编队快照（若已生成）' },
   { method: 'POST', path: '/api/formation/engine/ask', body: ['idempotencyKey', 'targetMemberId', 'prompt', 'title', 'context', 'requesterId', 'sessionId', 'targetRoleId', 'timeoutMs', 'maxAttempts', 'parentTaskId', 'requiresApproval', 'waitMs'], desc: 'V2 任务引擎：入队并调度一位成员执行（幂等键去重；入队固化成员/职位权限快照，子任务继承父任务权限边界；成员离线/禁用明确报错；受限二级求助：parentTaskId 计算层级/次数/环路；requiresApproval 进入 waiting_approval；可按 waitMs 同步等待并附结果）' },
+  { method: 'POST', path: '/api/formation/engine/ask-batch', body: ['tasks', 'sessionId', 'requesterId', 'depth', 'parentTaskId', 'idempotencyKey'], desc: '核心一：向多个成员异步并发派发任务，按通用 resourceKey 自动并发或同资源排队，自动补 outputPath，立即返回 batch taskId；depth >= 1 直接拒绝' },
+  { method: 'GET', path: '/api/formation/engine/batch-status', query: ['id', 'offset', 'limit'], desc: '核心一：按 batch taskId 查询批次与各子任务状态（pending/running/succeeded/failed/timeout）及输出' },
+  { method: 'GET', path: '/api/formation/engine/locks', desc: '核心一：查询通用资源锁（resourceKey）快照与状态（idle / locked / unknown）' },
+  { method: 'POST', path: '/api/formation/engine/locks/reset', body: ['resourceKey', 'mode', 'agentId', 'reason'], desc: '核心一：恢复 unknown 态资源锁（mode=probe 只读探活确认空闲恢复，mode=manual 人工显式解锁）' },
   { method: 'GET', path: '/api/formation/engine/tasks', query: ['status', 'sessionId', 'memberId', 'limit'], desc: 'V2 任务引擎：任务列表（持久化在 sessions/.formation/tasks.json）' },
   { method: 'GET', path: '/api/formation/engine/task', query: ['id'], desc: 'V2 任务引擎：单个任务详情（状态、尝试次数、错误、历史）' },
   { method: 'GET', path: '/api/formation/engine/result', query: ['id', 'offset', 'limit'], desc: 'V2 任务引擎：取结果（摘要 + 分页正文 + 全文路径，防止大结果撑爆上下文）' },
@@ -949,6 +957,138 @@ export function createPanelServer(opts) {
   const driverSpecs = Array.isArray(opts.driverSpecs)
     ? opts.driverSpecs
     : controller.drivers.map((d) => ({ id: d.id, kind: d.kind, cost: d.cost, capabilities: d.capabilities ?? {}, enabled: true }));
+
+  // ---- 核心一：ask_agents 专用并发派发引擎（不改动既有 taskEngine 全局默认 concurrency=1）
+  const batchResourceLocks = new ResourceLockManager({ events: controller.events });
+  const askBatches = new Map();
+  const batchSubtaskIndex = new Map();
+  const batchSubtaskMeta = new Map();
+  const batchIdemIndex = new Map();
+
+  async function dispatchBatchSubtask(task, { signal } = {}) {
+    const driver = (controller.drivers ?? []).find((d) => d.id === task.targetMemberId);
+    const spec = (driverSpecs ?? []).find((d) => d.id === task.targetMemberId);
+    if (!driver) {
+      const why = spec?.enabled === false ? '配置中已禁用' : '未创建对应驱动器（成员未接入或不可用）';
+      throw new EngineError(`成员 ${task.targetMemberId} 当前不可用：${why}`, { status: 503, code: 'MEMBER_OFFLINE' });
+    }
+    const card = controller.agentDirectory?.get?.(driver.id) ?? null;
+    const resourceKey = resolveResourceKey(driver, { spec, card });
+    const meta = batchSubtaskMeta.get(task.taskId) ?? {};
+    const res = await invokeAgent(
+      driver,
+      {
+        agentId: driver.id,
+        taskId: task.taskId,
+        prompt: task.prompt,
+        title: task.title,
+        context: task.context,
+        outputPath: meta.outputPath ?? null,
+        timeoutMs: task.timeoutMs,
+        signal,
+      },
+      {
+        sessionsRoot,
+        sessionId: task.sessionId,
+        resourceKey,
+        locks: batchResourceLocks,
+        lockWaitMs: Math.min(Number(task.timeoutMs) || 60000, 120000),
+        pollIntervalMs: 40,
+        events: controller.events,
+      },
+    );
+    if (res.status === 'succeeded') {
+      return {
+        output: res.text,
+        artifacts: res.artifacts,
+        meta: { driverId: driver.id, resourceKey, outputPath: res.outputPath, elapsedMs: res.elapsedMs },
+      };
+    }
+    if (res.status === 'timeout') {
+      throw new EngineError(res.error?.message || '任务超时', { status: 408, code: 'TASK_TIMEOUT' });
+    }
+    if (res.status === 'unknown') {
+      throw new EngineError(res.error?.message || '任务超时且未确认停止', { status: 504, code: 'DELIVERY_UNKNOWN' });
+    }
+    throw new EngineError(res.error?.message || '成员执行失败', { status: 502, code: res.error?.code || 'MEMBER_FAILED' });
+  }
+
+  const batchTaskEngine = new TaskEngine({
+    path: opts.batchEnginePath ?? join(sessionsRoot, '.formation', 'ask-agents-tasks.json'),
+    dispatcher: dispatchBatchSubtask,
+    concurrency: Math.max(2, Number(opts.batchConcurrency) || 8),
+    defaultTimeoutMs: opts.engineTimeoutMs ?? 300000,
+    pollIntervalMs: 25,
+    onEvent: (ev) => {
+      try { controller.events?.emit?.({ type: 'ask_agents.task', ...ev }); } catch { /* 隔离事件监听器异常 */ }
+    },
+  });
+
+  function mapBatchSubtaskStatus(rawStatus) {
+    if (rawStatus === ENGINE_STATUS.QUEUED || rawStatus === ENGINE_STATUS.WAITING_APPROVAL) return 'pending';
+    if (rawStatus === ENGINE_STATUS.RUNNING) return 'running';
+    if (rawStatus === ENGINE_STATUS.SUCCEEDED) return 'succeeded';
+    if (rawStatus === ENGINE_STATUS.TIMEOUT) return 'timeout';
+    return 'failed';
+  }
+
+  function buildBatchStatusPayload(batch, { offset = 0, limit = 4000 } = {}) {
+    const counts = { pending: 0, running: 0, succeeded: 0, failed: 0, timeout: 0 };
+    const subtasks = batch.subtasks.map((item) => {
+      const live = batchTaskEngine.get(item.subtaskId);
+      const status = live ? mapBatchSubtaskStatus(live.status) : 'failed';
+      counts[status] = (counts[status] ?? 0) + 1;
+      let res = null;
+      if (live) {
+        try { res = batchTaskEngine.getResult(item.subtaskId, { offset, limit }); } catch { res = null; }
+      }
+      const startedMs = live?.startedAt ? Date.parse(live.startedAt) : NaN;
+      const finishedMs = live?.finishedAt ? Date.parse(live.finishedAt) : NaN;
+      const elapsedMs = res?.meta?.elapsedMs
+        ?? (Number.isFinite(startedMs) && Number.isFinite(finishedMs) ? Math.max(0, finishedMs - startedMs) : null);
+      return {
+        subtaskId: item.subtaskId,
+        agentId: item.agentId,
+        depth: item.depth,
+        resourceKey: res?.meta?.resourceKey ?? item.resourceKey ?? null,
+        status,
+        outputPath: res?.meta?.outputPath ?? item.outputPath ?? null,
+        output: res?.output ?? null,
+        summary: res?.summary ?? null,
+        artifacts: res?.artifacts ?? [],
+        error: live?.error ?? null,
+        startedAt: live?.startedAt ?? null,
+        finishedAt: live?.finishedAt ?? null,
+        elapsedMs,
+      };
+    });
+    const done = counts.pending === 0 && counts.running === 0;
+    let status = 'pending';
+    if (!done) {
+      status = counts.running > 0 || (counts.succeeded + counts.failed + counts.timeout) > 0 ? 'running' : 'pending';
+    } else if (counts.succeeded === subtasks.length) {
+      status = 'succeeded';
+    } else if (counts.succeeded > 0) {
+      status = 'partial';
+    } else if (counts.timeout === subtasks.length) {
+      status = 'timeout';
+    } else {
+      status = 'failed';
+    }
+    return {
+      ok: true,
+      taskId: batch.taskId,
+      status,
+      done,
+      depth: batch.depth,
+      childDepth: batch.childDepth,
+      requesterId: batch.requesterId,
+      sessionId: batch.sessionId,
+      createdAt: batch.createdAt,
+      counts,
+      subtasks,
+    };
+  }
   // V2.2 审批身份（B 方案）：notify.channels 里 enabled 的 feishu 通道启用消息确认码审批
   feishuApprovals = new FeishuApprovalBridge({
     engine: taskEngine,
@@ -1212,6 +1352,7 @@ export function createPanelServer(opts) {
       ruleset,
       agents: new Map(),
       clock,
+      eventBus: controller.events,
       random: seededRandom(seed),
       roomId,
       // 单轮墙钟上限：请求层已经各自带 abort，这里是最后一道「房间必须往下走」的保险
@@ -1280,31 +1421,29 @@ export function createPanelServer(opts) {
       let agent;
       if (isManualDriver(p.driverId)) {
         agent = new ManualAgent({ id: p.id, roomDir, ledger, now: clock });
-      } else if (isQuick) {
-        // 快聊：发言走 inline-capture 快通道，不建 workbench 任务、无产物文件、无机器验收。
+      } else {
+        const spec = (driverSpecs ?? []).find((d) => d.id === p.driverId) ?? null;
+        const card = controller.agentDirectory?.get?.(p.driverId) ?? null;
+        const resourceKey = resolveResourceKey(driver, { spec, card });
         const conversationRef = conversationId
           ? { driverId: p.driverId, accountKey: accountKey || p.driverId, conversationId }
           : null;
-        agent = new QuickAgent({
+        // 统一经由核心共享底座 invokeAgent + ResourceLockManager + EventBus 调度发言：
+        // quick 走 inline-capture 快通道，direct/roundtable 走 task 通道并自动补齐 outputPath。
+        agent = new InvokeRoomAgent({
           id: p.id,
-          driverId: p.driverId,
           driver,
-          ruleset,
-          ledger,
-          now: clock,
-          conversationRef,
-          captureTimeoutMs: 90_000,
-        });
-      } else {
-        agent = new WorkbenchTaskAgent({
-          id: p.id,
           driverId: p.driverId,
-          client,
           ruleset,
+          sessionsRoot,
+          locks: batchResourceLocks,
+          resourceKey,
+          eventBus: controller.events,
+          mode: isQuick ? 'inline' : 'task',
+          conversationRef,
           ledger,
           now: clock,
-          conversationId,
-          accountKey,
+          timeoutMs: isQuick ? 90_000 : readStepTimeoutMs(),
         });
       }
       runner.agents.set(p.id, agent);
@@ -1621,7 +1760,21 @@ export function createPanelServer(opts) {
       rec.runner.state = result.state;
       rec.runner.seq = result.nextSeq;
       if (rec.runner.store) rec.runner.store.append(roomId, result.events);
-      for (const e of result.events) rec.runner.onEvent(e);
+      for (const e of result.events) {
+        try { rec.runner.onEvent(e); } catch { /* 隔离回调异常 */ }
+        try {
+          controller.events?.emit?.({
+            type: `room.${e.type}`,
+            roomId,
+            round: e.round ?? 0,
+            seq: e.seq,
+            phase: e.phase ?? null,
+            actorId: e.actorId ?? null,
+            at: e.at,
+            payload: e.payload,
+          });
+        } catch { /* 隔离 EventBus 异常 */ }
+      }
       return sendJson(res, 200, { ok: true, roomId, chair, seq: rec.runner.seq });
     }
     if (req.method === 'POST' && pathname === '/api/room/speak') {
@@ -1929,6 +2082,186 @@ export function createPanelServer(opts) {
         return sendJson(res, 200, { ok: true, deduplicated: r.deduplicated, task: taskEngine.get(r.task.taskId), result: { ok: true, ...taskEngine.getResult(r.task.taskId, { limit: body.limit ?? 4000 }) } });
       }
       return sendJson(res, 200, { ok: true, deduplicated: r.deduplicated, task: r.task });
+    }
+    if (req.method === 'POST' && pathname === '/api/formation/engine/ask-batch') {
+      const body = await readBody(req);
+      const rawDepth = body.depth === undefined || body.depth === null ? 0 : Number(body.depth);
+      if (!Number.isFinite(rawDepth) || rawDepth < 0) {
+        return sendJson(res, 400, { ok: false, code: 'BAD_DEPTH', error: 'depth 必须是非负整数', field: 'depth' });
+      }
+      let derivedParentDepth = 0;
+      const parentTaskId = body.parentTaskId ? String(body.parentTaskId).trim() : null;
+      if (parentTaskId) {
+        const subRef = batchSubtaskIndex.get(parentTaskId);
+        if (subRef) derivedParentDepth = Math.max(derivedParentDepth, Number(subRef.depth) || 1);
+        else if (askBatches.has(parentTaskId)) derivedParentDepth = Math.max(derivedParentDepth, 1);
+        else {
+          const prevTask = batchTaskEngine.get(parentTaskId) ?? taskEngine.get(parentTaskId);
+          if (prevTask) derivedParentDepth = Math.max(derivedParentDepth, (Number(prevTask.helpDepth) || 0) + 1);
+        }
+      }
+      const effectiveDepth = Math.max(Math.floor(rawDepth), derivedParentDepth);
+      if (effectiveDepth >= 1) {
+        return sendJson(res, 409, {
+          ok: false,
+          code: 'HELP_DEPTH_EXCEEDED',
+          depth: effectiveDepth,
+          error: `求助深度超限（depth=${effectiveDepth}）：仅允许 depth=0 发起并发求助（子任务携带 depth=1），禁止在 depth>=1 时再次调用 ask_agents`,
+        });
+      }
+      const idemKey = body.idempotencyKey ? String(body.idempotencyKey).trim() : null;
+      if (idemKey && batchIdemIndex.has(idemKey)) {
+        const existingBatch = askBatches.get(batchIdemIndex.get(idemKey));
+        if (existingBatch) {
+          return sendJson(res, 200, { ...buildBatchStatusPayload(existingBatch), deduplicated: true });
+        }
+      }
+      if (!Array.isArray(body.tasks) || body.tasks.length === 0) {
+        return sendJson(res, 400, { ok: false, code: 'MISSING_TASKS', error: 'tasks 必须是非空数组', field: 'tasks' });
+      }
+      const sessionId = body.sessionId ? String(body.sessionId).trim().slice(0, 80) : null;
+      const requesterId = body.requesterId ? String(body.requesterId).trim().slice(0, 120) : 'caller';
+      const normalized = [];
+      for (let i = 0; i < body.tasks.length; i += 1) {
+        const item = body.tasks[i];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          return sendJson(res, 400, { ok: false, code: 'BAD_TASK_ITEM', error: `tasks[${i}] 必须是对象`, field: 'tasks' });
+        }
+        const agentId = String(item.agentId ?? item.targetMemberId ?? '').trim();
+        const prompt = String(item.prompt ?? item.brief ?? '').trim();
+        if (!agentId) return sendJson(res, 400, { ok: false, code: 'MISSING_AGENT_ID', error: `tasks[${i}] 缺少 agentId`, field: 'tasks' });
+        if (!prompt) return sendJson(res, 400, { ok: false, code: 'MISSING_PROMPT', error: `tasks[${i}] 缺少 prompt`, field: 'tasks' });
+        const driver = (controller.drivers ?? []).find((d) => d.id === agentId);
+        const spec = (driverSpecs ?? []).find((d) => d.id === agentId);
+        const card = controller.agentDirectory?.get?.(agentId) ?? null;
+        const resourceKey = (driver || spec || card) ? resolveResourceKey(driver, { spec, card }) : null;
+        normalized.push({
+          agentId,
+          prompt,
+          resourceKey,
+          title: item.title ? String(item.title).trim().slice(0, 200) : prompt.slice(0, 60),
+          context: item.context != null ? String(item.context) : undefined,
+          timeoutMs: Number(item.timeoutMs) > 0 ? Number(item.timeoutMs) : undefined,
+          rawOutputPath: item.outputPath != null ? String(item.outputPath).trim() : null,
+        });
+      }
+
+      const batchId = `batch-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+      const createdAt = new Date().toISOString();
+      const planned = [];
+      for (let i = 0; i < normalized.length; i += 1) {
+        const item = normalized[i];
+        let outputPath;
+        try {
+          outputPath = resolveAutoOutputPath({
+            sessionsRoot,
+            sessionId: sessionId || batchId,
+            taskId: `${batchId}-s${i + 1}-${item.agentId}`,
+            outputPath: item.rawOutputPath,
+          });
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, code: 'BAD_OUTPUT_PATH', error: err.message, field: 'outputPath' });
+        }
+        planned.push({ ...item, outputPath });
+      }
+
+      const subtasks = [];
+      for (let i = 0; i < planned.length; i += 1) {
+        const item = planned[i];
+        const r = batchTaskEngine.ask({
+          idempotencyKey: `${batchId}:${i}:${item.agentId}`,
+          requesterId,
+          sessionId: sessionId || batchId,
+          targetMemberId: item.agentId,
+          title: item.title,
+          prompt: item.prompt,
+          context: item.context,
+          timeoutMs: item.timeoutMs,
+          maxAttempts: 1,
+        });
+        batchSubtaskMeta.set(r.task.taskId, { outputPath: item.outputPath });
+        batchSubtaskIndex.set(r.task.taskId, { batchId, depth: 1, agentId: item.agentId });
+        subtasks.push({
+          subtaskId: r.task.taskId,
+          agentId: item.agentId,
+          depth: 1,
+          resourceKey: item.resourceKey ?? null,
+          outputPath: item.outputPath,
+          status: mapBatchSubtaskStatus(r.task.status),
+        });
+      }
+
+      const batch = {
+        taskId: batchId,
+        depth: 0,
+        childDepth: 1,
+        requesterId,
+        sessionId: sessionId || batchId,
+        createdAt,
+        subtasks,
+      };
+      askBatches.set(batchId, batch);
+      if (idemKey) batchIdemIndex.set(idemKey, batchId);
+      log({ at: createdAt, action: 'engine-ask-batch', taskId: batchId, count: subtasks.length, requesterId });
+      return sendJson(res, 200, {
+        ok: true,
+        deduplicated: false,
+        taskId: batchId,
+        status: subtasks.some((s) => s.status === 'running') ? 'running' : 'pending',
+        done: false,
+        depth: 0,
+        childDepth: 1,
+        requesterId,
+        sessionId: batch.sessionId,
+        createdAt,
+        subtasks,
+      });
+    }
+    if (req.method === 'GET' && pathname === '/api/formation/engine/batch-status') {
+      const id = String(q.get('id') ?? q.get('taskId') ?? '').trim();
+      if (!id) return sendJson(res, 400, { ok: false, code: 'MISSING_TASK_ID', error: 'taskId 必填', field: 'id' });
+      const batch = askBatches.get(id);
+      if (!batch) return sendJson(res, 404, { ok: false, code: 'BATCH_NOT_FOUND', error: `并发批次不存在：${id}`, field: 'id' });
+      return sendJson(res, 200, buildBatchStatusPayload(batch, { offset: q.get('offset') ?? 0, limit: q.get('limit') ?? 4000 }));
+    }
+    if (req.method === 'GET' && pathname === '/api/formation/engine/locks') {
+      return sendJson(res, 200, {
+        ok: true,
+        locks: batchResourceLocks.snapshot(),
+        audit: batchResourceLocks.audit.slice(-50),
+      });
+    }
+    if (req.method === 'POST' && pathname === '/api/formation/engine/locks/reset') {
+      const body = await readBody(req);
+      const resourceKey = String(body.resourceKey ?? '').trim();
+      if (!resourceKey) return sendJson(res, 400, { ok: false, code: 'MISSING_RESOURCE_KEY', error: 'resourceKey 必填', field: 'resourceKey' });
+      const mode = String(body.mode ?? 'manual').trim().toLowerCase();
+      if (mode === 'manual') {
+        const reason = body.reason ? String(body.reason).trim().slice(0, 200) : 'manual-reset';
+        const r = batchResourceLocks.forceReset(resourceKey, { by: 'local-operator', reason });
+        log({ at: new Date().toISOString(), action: 'engine-lock-reset', resourceKey, mode: 'manual', reason });
+        return sendJson(res, 200, { ok: true, mode: 'manual', ...r });
+      }
+      if (mode === 'probe') {
+        const cur = batchResourceLocks.get(resourceKey);
+        const targetId = String(body.agentId ?? cur.driverId ?? '').trim();
+        const driver = targetId ? (controller.drivers ?? []).find((d) => d.id === targetId) : null;
+        if (!driver) {
+          return sendJson(res, 404, { ok: false, code: 'DRIVER_NOT_FOUND', error: `找不到用于探活恢复的成员：${targetId || '(未指定)'}`, field: 'agentId' });
+        }
+        const r = await batchResourceLocks.recoverByHealthProbe(
+          resourceKey,
+          async () => {
+            const h = await driver.health();
+            const idle = h?.ok === true && h?.meta?.working !== true;
+            return { idle, detail: h?.detail ?? (idle ? 'health ok' : 'not idle') };
+          },
+          { by: `health-probe:${driver.id}` },
+        );
+        log({ at: new Date().toISOString(), action: 'engine-lock-reset', resourceKey, mode: 'probe', agentId: driver.id, recovered: r.recovered });
+        return sendJson(res, r.ok ? 200 : 409, { ok: r.ok, mode: 'probe', ...r });
+      }
+      return sendJson(res, 400, { ok: false, code: 'BAD_RESET_MODE', error: 'mode 只能是 manual 或 probe', field: 'mode' });
     }
     if (req.method === 'GET' && pathname === '/api/formation/engine/tasks') {
       return sendJson(res, 200, { ok: true, tasks: taskEngine.list({ status: q.get('status') || undefined, sessionId: q.get('sessionId') || undefined, memberId: q.get('memberId') || undefined, limit: q.get('limit') || undefined }) });
@@ -2663,6 +2996,8 @@ export function createPanelServer(opts) {
       return new Promise((ok) => {
         try { if (dynamicTickTimer) clearInterval(dynamicTickTimer); } catch { /* ignore */ }
         try { feishuApprovals?.close(); } catch { /* ignore */ }
+        try { taskEngine?.close(); } catch { /* ignore */ }
+        try { batchTaskEngine?.close(); } catch { /* ignore */ }
         hub.close();
         lock.releaseProcess();
         server.close(() => ok());
