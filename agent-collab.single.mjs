@@ -686,7 +686,7 @@ var init_cdp = __esm({
         return session;
       }
       #open(timeoutMs) {
-        return new Promise((resolve11, reject2) => {
+        return new Promise((resolve12, reject2) => {
           let settled = false;
           const ws = new WebSocket(this.wsUrl);
           const timer = setTimeout(() => {
@@ -703,7 +703,7 @@ var init_cdp = __esm({
             settled = true;
             clearTimeout(timer);
             this.ws = ws;
-            resolve11();
+            resolve12();
           };
           ws.onerror = (event) => {
             if (settled) return;
@@ -736,7 +736,7 @@ var init_cdp = __esm({
       send(method, params = {}, timeoutMs = 15e3) {
         if (!this.ws || this.closed) return Promise.reject(new CdpError("\u8FDE\u63A5\u672A\u5C31\u7EEA"));
         const id = ++this.seq;
-        return new Promise((resolve11, reject2) => {
+        return new Promise((resolve12, reject2) => {
           const timer = setTimeout(() => {
             this.pending.delete(id);
             reject2(new CdpError(`CDP ${method} \u8D85\u65F6`));
@@ -744,7 +744,7 @@ var init_cdp = __esm({
           this.pending.set(id, (msg) => {
             clearTimeout(timer);
             if (msg.error) reject2(new CdpError(`CDP ${method} \u5931\u8D25\uFF1A${msg.error.message}`, msg.error));
-            else resolve11(msg.result);
+            else resolve12(msg.result);
           });
           this.ws.send(JSON.stringify({ id, method, params }));
         });
@@ -3636,7 +3636,7 @@ function sendWecomCli(envelope, channel, ctx) {
     };
   }
   if (configDir) childEnv.WECOM_CLI_CONFIG_DIR = configDir;
-  return new Promise((resolve11) => {
+  return new Promise((resolve12) => {
     execFile(cliPath, ["message", "aibot", "send", "--json", payload], {
       timeout: timeoutMs,
       windowsHide: true,
@@ -3646,19 +3646,19 @@ function sendWecomCli(envelope, channel, ctx) {
     }, (error, stdout, stderr) => {
       if (error) {
         const detail = String(stderr || "").trim() || String(stdout || "").trim() || String(error.message || "");
-        resolve11({ channel: "wecom-cli", ok: false, error: `wecom-cli \u8C03\u7528\u5931\u8D25(${error.code ?? "exit"},cwd=${process.cwd()},len=${payload.length}): ${detail.slice(0, 260)}`, code: error.code ?? null });
+        resolve12({ channel: "wecom-cli", ok: false, error: `wecom-cli \u8C03\u7528\u5931\u8D25(${error.code ?? "exit"},cwd=${process.cwd()},len=${payload.length}): ${detail.slice(0, 260)}`, code: error.code ?? null });
         return;
       }
       const text3 = String(stdout ?? "").trim();
       try {
         const j = JSON.parse(text3);
         if (j?.success === true) {
-          resolve11({ channel: "wecom-cli", ok: true });
+          resolve12({ channel: "wecom-cli", ok: true });
           return;
         }
-        resolve11({ channel: "wecom-cli", ok: false, error: j?.errmsg || j?.error || "wecom-cli \u8FD4\u56DE success!=true", errcode: j?.errcode });
+        resolve12({ channel: "wecom-cli", ok: false, error: j?.errmsg || j?.error || "wecom-cli \u8FD4\u56DE success!=true", errcode: j?.errcode });
       } catch {
-        resolve11({ channel: "wecom-cli", ok: false, error: `wecom-cli \u8F93\u51FA\u4E0D\u662F JSON\uFF1A${text3.slice(0, 200)}` });
+        resolve12({ channel: "wecom-cli", ok: false, error: `wecom-cli \u8F93\u51FA\u4E0D\u662F JSON\uFF1A${text3.slice(0, 200)}` });
       }
     });
   });
@@ -12319,11 +12319,526 @@ var init_acceptance_sandbox = __esm({
   }
 });
 
+// src/core/invoke.mjs
+import { mkdirSync as mkdirSync20, readFileSync as readFileSync21 } from "node:fs";
+import { dirname as dirname19, isAbsolute as isAbsolute4, join as join17, resolve as resolve7, sep as sep4 } from "node:path";
+function resolveResourceKey(driver, { spec = null, card = null } = {}) {
+  const hasExplicit = spec && Object.prototype.hasOwnProperty.call(spec, "resourceKey") || driver && Object.prototype.hasOwnProperty.call(driver, "resourceKey");
+  if (hasExplicit) {
+    const raw = spec && Object.prototype.hasOwnProperty.call(spec, "resourceKey") ? spec.resourceKey : driver.resourceKey;
+    if (raw === null || raw === void 0) return null;
+    const text3 = String(raw).trim();
+    if (!text3 || text3.toLowerCase() === "none") return null;
+    return text3;
+  }
+  const gui = card?.execution?.pool === "gui" || isGuiDriver(driver);
+  if (!gui) return null;
+  const id = String(driver?.id ?? card?.agentId ?? spec?.id ?? "gui").trim() || "gui";
+  return `window:${id}`;
+}
+function nowIso8() {
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
+function defaultPidAlive(pid, currentPid = process.pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === currentPid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function safeEmit(events, evt) {
+  if (!events || typeof events.emit !== "function") return;
+  try {
+    events.emit(evt);
+  } catch {
+  }
+}
+function resolveAutoOutputPath({ sessionsRoot, sessionId = null, taskId, outputPath = null }) {
+  const sid = sessionId && /^[\p{L}\p{N}_-]{1,80}$/u.test(String(sessionId)) ? String(sessionId) : "_ask_agents";
+  const safeTaskId = String(taskId ?? "task").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "task";
+  const artifactsDir = join17(sessionsRoot, sid, "artifacts");
+  const raw = outputPath == null ? "" : String(outputPath).trim();
+  let finalPath;
+  if (!raw) {
+    finalPath = join17(artifactsDir, `${safeTaskId}.md`);
+  } else if (isAbsolute4(raw)) {
+    finalPath = raw;
+  } else {
+    if (raw.includes(":")) {
+      throw new Error(`outputPath \u76F8\u5BF9\u8DEF\u5F84\u4E0D\u80FD\u5305\u542B\u76D8\u7B26\uFF1A${raw}`);
+    }
+    const resolved = resolve7(artifactsDir, raw);
+    const rootResolved = resolve7(artifactsDir);
+    if (resolved !== rootResolved && !resolved.startsWith(rootResolved + sep4)) {
+      throw new Error(`outputPath \u76F8\u5BF9\u8DEF\u5F84\u8D8A\u754C\uFF1A${raw}`);
+    }
+    finalPath = resolved;
+  }
+  mkdirSync20(dirname19(finalPath), { recursive: true });
+  return finalPath;
+}
+function isAbortConfirmed(driver, abortRes) {
+  if (!abortRes || abortRes.ok !== true) return false;
+  if (abortRes.confirmed === false) return false;
+  if (abortRes.confirmed === true) return true;
+  if (UNCERTAIN_ABORT_RE.test(String(abortRes.detail ?? ""))) return false;
+  if (isGuiDriver(driver)) return false;
+  return true;
+}
+function isSignalAborted(signal) {
+  return Boolean(signal && signal.aborted);
+}
+async function invokeAgent(driver, request, ctx = {}) {
+  const startedAt = Date.now();
+  const taskId = String(request?.taskId ?? `inv-${startedAt.toString(36)}`);
+  const agentId = String(request?.agentId ?? driver?.id ?? "unknown");
+  const prompt = String(request?.prompt ?? "").trim();
+  const mode = request?.mode === "inline" ? "inline" : "task";
+  const timeoutMs = Number(request?.timeoutMs) > 0 ? Number(request.timeoutMs) : 12e4;
+  const signal = request?.signal ?? null;
+  const locks = ctx.locks ?? null;
+  const resourceKey = ctx.resourceKey ?? null;
+  const events = ctx.events ?? null;
+  if (!driver) {
+    return {
+      status: "failed",
+      text: "",
+      artifacts: [],
+      outputPath: null,
+      elapsedMs: Date.now() - startedAt,
+      abortConfirmed: true,
+      error: { code: "MEMBER_OFFLINE", message: `\u6210\u5458 ${agentId} \u4E0D\u53EF\u7528\uFF08\u672A\u521B\u5EFA\u5BF9\u5E94\u9A71\u52A8\u5668\uFF09` }
+    };
+  }
+  if (!prompt) {
+    return {
+      status: "failed",
+      text: "",
+      artifacts: [],
+      outputPath: null,
+      elapsedMs: Date.now() - startedAt,
+      abortConfirmed: true,
+      error: { code: "MISSING_PROMPT", message: "prompt \u5FC5\u586B" }
+    };
+  }
+  let lockHeld = false;
+  if (locks && resourceKey) {
+    const lockWaitMs = Number(ctx.lockWaitMs) > 0 ? Number(ctx.lockWaitMs) : 0;
+    const lockPollMs = Math.max(15, Number(ctx.lockPollMs) || 30);
+    const lockDeadline = Date.now() + lockWaitMs;
+    for (; ; ) {
+      if (isSignalAborted(signal)) {
+        return {
+          status: signal.reason === "timeout" ? "timeout" : "failed",
+          text: "",
+          artifacts: [],
+          outputPath: null,
+          elapsedMs: Date.now() - startedAt,
+          abortConfirmed: true,
+          error: { code: signal.reason === "timeout" ? "TASK_TIMEOUT" : "TASK_CANCELLED", message: "\u7B49\u5F85\u8D44\u6E90\u9501\u671F\u95F4\u4EFB\u52A1\u5DF2\u4E2D\u6B62" }
+        };
+      }
+      const acq = locks.acquire(resourceKey, { ownerId: taskId, driverId: driver.id });
+      if (acq.ok) {
+        lockHeld = true;
+        break;
+      }
+      if (acq.code === "RESOURCE_LOCK_UNKNOWN" || Date.now() >= lockDeadline) {
+        return {
+          status: "failed",
+          text: "",
+          artifacts: [],
+          outputPath: null,
+          elapsedMs: Date.now() - startedAt,
+          abortConfirmed: true,
+          error: { code: acq.code, message: acq.message }
+        };
+      }
+      await new Promise((r) => setTimeout(r, Math.min(lockPollMs, Math.max(1, lockDeadline - Date.now()))));
+    }
+  }
+  const releaseLock = (confirmed, reason = null) => {
+    if (!lockHeld || !locks || !resourceKey) return;
+    lockHeld = false;
+    try {
+      locks.release(resourceKey, { ownerId: taskId, confirmed, reason });
+    } catch {
+    }
+  };
+  try {
+    let h = null;
+    try {
+      h = await driver.health();
+    } catch (error) {
+      h = { ok: false, detail: error?.message ?? String(error) };
+    }
+    if (!h || h.ok !== true) {
+      releaseLock(true);
+      return {
+        status: "failed",
+        text: "",
+        artifacts: [],
+        outputPath: null,
+        elapsedMs: Date.now() - startedAt,
+        abortConfirmed: true,
+        error: { code: "MEMBER_OFFLINE", message: `\u6210\u5458 ${agentId} \u79BB\u7EBF\uFF1A${h?.detail ?? "\u63A2\u6D3B\u5931\u8D25"}` }
+      };
+    }
+    if (mode === "inline") {
+      if (typeof driver.inlineCapture !== "function") {
+        releaseLock(true);
+        return {
+          status: "failed",
+          text: "",
+          artifacts: [],
+          outputPath: null,
+          elapsedMs: Date.now() - startedAt,
+          abortConfirmed: true,
+          error: { code: "INLINE_UNSUPPORTED", message: `\u6210\u5458 ${agentId} \u4E0D\u652F\u6301 inline-capture` }
+        };
+      }
+      const cap = await driver.inlineCapture({
+        prompt,
+        conversationRef: request.conversationRef ?? null,
+        timeoutMs
+      });
+      if (cap?.ok === true) {
+        releaseLock(true);
+        return {
+          status: "succeeded",
+          text: String(cap.text ?? "").trim(),
+          artifacts: [],
+          outputPath: null,
+          elapsedMs: Date.now() - startedAt,
+          abortConfirmed: true,
+          error: null
+        };
+      }
+      const timedOut2 = /超时/.test(String(cap?.reason ?? ""));
+      const confirmed = !isGuiDriver(driver) || !timedOut2;
+      releaseLock(confirmed, confirmed ? null : "inline_timeout_unconfirmed");
+      return {
+        status: timedOut2 ? confirmed ? "timeout" : "unknown" : "failed",
+        text: String(cap?.text ?? "").trim(),
+        artifacts: [],
+        outputPath: null,
+        elapsedMs: Date.now() - startedAt,
+        abortConfirmed: confirmed,
+        error: {
+          code: timedOut2 ? confirmed ? "TASK_TIMEOUT" : "DELIVERY_UNKNOWN" : "MEMBER_FAILED",
+          message: cap?.reason ?? "inline-capture \u5931\u8D25"
+        }
+      };
+    }
+    const outputPath = resolveAutoOutputPath({
+      sessionsRoot: ctx.sessionsRoot ?? process.cwd(),
+      sessionId: ctx.sessionId ?? request.sessionId ?? null,
+      taskId,
+      outputPath: request.outputPath ?? null
+    });
+    const brief = request.context ? `${prompt}
+
+\u3010\u4EFB\u52A1\u80CC\u666F\u4E0E\u7EA6\u675F\u3011
+${request.context}` : prompt;
+    const driverTask = {
+      taskId,
+      title: String(request.title ?? "").trim() || prompt.slice(0, 60),
+      brief,
+      outputPath,
+      acceptance: { minBytes: 1 },
+      deadlineMs: timeoutMs,
+      requiredCapabilities: [],
+      ...request.conversationRef ? { conversationRef: request.conversationRef } : {}
+    };
+    safeEmit(events, { type: "invoke.started", taskId, agentId, outputPath, at: nowIso8() });
+    let handle;
+    try {
+      handle = await driver.assign(driverTask);
+    } catch (error) {
+      const unknown = error?.code === "DELIVERY_UNKNOWN";
+      releaseLock(!unknown, unknown ? "assign_delivery_unknown" : null);
+      return {
+        status: unknown ? "unknown" : "failed",
+        text: "",
+        artifacts: [],
+        outputPath,
+        elapsedMs: Date.now() - startedAt,
+        abortConfirmed: !unknown,
+        error: { code: error?.code ?? "ASSIGN_FAILED", message: error?.message ?? String(error) }
+      };
+    }
+    let abortedBySignal = false;
+    let signalReason = null;
+    let poll;
+    const pollIntervalMs = Math.max(20, Number(ctx.pollIntervalMs) || 80);
+    if (isSignalAborted(signal)) {
+      abortedBySignal = true;
+      signalReason = signal.reason ?? "aborted";
+      poll = { status: "failed", timeout: signalReason === "timeout", message: String(signalReason) };
+    } else {
+      let onAbort = null;
+      const abortRace = signal ? new Promise((resolveRace) => {
+        onAbort = () => {
+          abortedBySignal = true;
+          signalReason = signal.reason ?? "aborted";
+          resolveRace({
+            status: "failed",
+            timeout: signalReason === "timeout",
+            aborted: true,
+            message: signalReason === "timeout" ? `\u4EFB\u52A1\u8D85\u65F6\uFF08${Math.round(timeoutMs / 1e3)}s\uFF09` : "\u4EFB\u52A1\u5DF2\u53D6\u6D88"
+          });
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      }) : null;
+      try {
+        const waitPromise = waitForResult(driver, handle, {
+          timeoutMs,
+          intervalMs: pollIntervalMs
+        });
+        poll = abortRace ? await Promise.race([waitPromise, abortRace]) : await waitPromise;
+      } finally {
+        if (signal && onAbort) {
+          try {
+            signal.removeEventListener("abort", onAbort);
+          } catch {
+          }
+        }
+      }
+    }
+    const timedOut = poll?.timeout === true || abortedBySignal && signalReason === "timeout";
+    if (timedOut || abortedBySignal) {
+      let abortRes = null;
+      try {
+        abortRes = await driver.abort(handle);
+      } catch (error) {
+        abortRes = { ok: false, detail: error?.message ?? String(error) };
+      }
+      const confirmed = isAbortConfirmed(driver, abortRes);
+      releaseLock(confirmed, confirmed ? null : "timeout_abort_unconfirmed");
+      const status = confirmed ? timedOut ? "timeout" : "failed" : "unknown";
+      const code = confirmed ? timedOut ? "TASK_TIMEOUT" : "TASK_CANCELLED" : "DELIVERY_UNKNOWN";
+      const out2 = {
+        status,
+        text: "",
+        artifacts: [],
+        outputPath,
+        elapsedMs: Date.now() - startedAt,
+        abortConfirmed: confirmed,
+        error: {
+          code,
+          message: poll?.message ?? (timedOut ? `\u4EFB\u52A1\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09` : "\u4EFB\u52A1\u5DF2\u4E2D\u6B62")
+        }
+      };
+      safeEmit(events, { type: "invoke.finished", taskId, agentId, status, elapsedMs: out2.elapsedMs, at: nowIso8() });
+      return out2;
+    }
+    if (normalizeStatus(poll?.status) !== "done") {
+      releaseLock(true);
+      const out2 = {
+        status: "failed",
+        text: "",
+        artifacts: [],
+        outputPath,
+        elapsedMs: Date.now() - startedAt,
+        abortConfirmed: true,
+        error: { code: "MEMBER_FAILED", message: poll?.message ?? "\u6210\u5458\u6267\u884C\u5931\u8D25" }
+      };
+      safeEmit(events, { type: "invoke.finished", taskId, agentId, status: "failed", elapsedMs: out2.elapsedMs, at: nowIso8() });
+      return out2;
+    }
+    const artifactPath = poll?.artifactPath ?? outputPath;
+    let artifactText = "";
+    if (artifactPath) {
+      try {
+        artifactText = readFileSync21(artifactPath, "utf8");
+      } catch {
+      }
+    }
+    const msgText = String(poll?.text ?? poll?.message ?? "").trim();
+    const text3 = [msgText, artifactText].filter(Boolean).join("\n\n---\n\n") || "\uFF08\u6210\u5458\u672A\u8FD4\u56DE\u5185\u5BB9\uFF09";
+    releaseLock(true);
+    const out = {
+      status: "succeeded",
+      text: text3,
+      artifacts: artifactPath ? [artifactPath] : [],
+      outputPath: artifactPath ?? outputPath,
+      elapsedMs: Date.now() - startedAt,
+      abortConfirmed: true,
+      error: null
+    };
+    safeEmit(events, { type: "invoke.finished", taskId, agentId, status: "succeeded", elapsedMs: out.elapsedMs, at: nowIso8() });
+    return out;
+  } catch (error) {
+    releaseLock(true);
+    return {
+      status: "failed",
+      text: "",
+      artifacts: [],
+      outputPath: null,
+      elapsedMs: Date.now() - startedAt,
+      abortConfirmed: true,
+      error: { code: error?.code ?? "INVOKE_ERROR", message: error?.message ?? String(error) }
+    };
+  }
+}
+var LOCK_STATE, UNCERTAIN_ABORT_RE, ResourceLockManager;
+var init_invoke = __esm({
+  "src/core/invoke.mjs"() {
+    init_MemberDriver();
+    init_driverMeta();
+    LOCK_STATE = Object.freeze({
+      IDLE: "idle",
+      LOCKED: "locked",
+      UNKNOWN: "unknown"
+    });
+    UNCERTAIN_ABORT_RE = /可能仍在运行|未点击停止|停止操作失败|未知句柄/;
+    ResourceLockManager = class {
+      constructor({ pid = process.pid, events = null } = {}) {
+        this.pid = pid;
+        this.events = events;
+        this.#locks = /* @__PURE__ */ new Map();
+        this.audit = [];
+      }
+      #locks;
+      #record(entry) {
+        const rec = { at: nowIso8(), ...entry };
+        this.audit.push(rec);
+        if (this.audit.length > 200) this.audit.shift();
+        safeEmit(this.events, { type: "resource.lock", ...rec });
+        return rec;
+      }
+      get(resourceKey) {
+        if (!resourceKey) return { resourceKey: null, state: LOCK_STATE.IDLE, ownerId: null, driverId: null, since: null, reason: null, pid: null };
+        const cur = this.#locks.get(resourceKey);
+        if (!cur) return { resourceKey, state: LOCK_STATE.IDLE, ownerId: null, driverId: null, since: null, reason: null, pid: null };
+        return { ...cur };
+      }
+      snapshot() {
+        const out = {};
+        for (const [k, v] of this.#locks.entries()) out[k] = { ...v };
+        return out;
+      }
+      acquire(resourceKey, { ownerId, driverId = null, pid = this.pid } = {}) {
+        if (!resourceKey) return { ok: true, bypassed: true, state: LOCK_STATE.IDLE };
+        const key = String(resourceKey).trim();
+        if (!key) return { ok: true, bypassed: true, state: LOCK_STATE.IDLE };
+        const cur = this.#locks.get(key);
+        if (cur && cur.state === LOCK_STATE.UNKNOWN) {
+          return {
+            ok: false,
+            code: "RESOURCE_LOCK_UNKNOWN",
+            state: LOCK_STATE.UNKNOWN,
+            resourceKey: key,
+            ownerId: cur.ownerId,
+            since: cur.since,
+            reason: cur.reason,
+            message: `\u8D44\u6E90\u9501 ${key} \u5904\u4E8E unknown \u72B6\u6001\uFF08\u539F\u56E0\uFF1A${cur.reason ?? "\u4E0A\u6B21\u8D85\u65F6\u672A\u786E\u8BA4\u505C\u6B62"}\uFF09\uFF0C\u8BF7\u63A2\u6D3B\u786E\u8BA4\u7A7A\u95F2\u6216\u4EBA\u5DE5\u89E3\u9501\u540E\u518D\u6D3E\u53D1`
+          };
+        }
+        if (cur && cur.state === LOCK_STATE.LOCKED) {
+          return {
+            ok: false,
+            code: "RESOURCE_LOCK_BUSY",
+            state: LOCK_STATE.LOCKED,
+            resourceKey: key,
+            ownerId: cur.ownerId,
+            since: cur.since,
+            message: `\u8D44\u6E90\u9501 ${key} \u6B63\u88AB ${cur.ownerId} \u5360\u7528`
+          };
+        }
+        const next = {
+          resourceKey: key,
+          state: LOCK_STATE.LOCKED,
+          ownerId: String(ownerId ?? "unknown"),
+          driverId: driverId ? String(driverId) : null,
+          since: nowIso8(),
+          reason: null,
+          pid
+        };
+        this.#locks.set(key, next);
+        this.#record({ action: "acquire", resourceKey: key, ownerId: next.ownerId, driverId: next.driverId, state: LOCK_STATE.LOCKED });
+        return { ok: true, state: LOCK_STATE.LOCKED, resourceKey: key, ownerId: next.ownerId };
+      }
+      /**
+       * 释放锁；若 confirmed === false（超时/中止未确认停稳），严禁放回 idle，必须转入 unknown。
+       */
+      release(resourceKey, { ownerId, confirmed = true, reason = null } = {}) {
+        if (!resourceKey) return { ok: true, bypassed: true, state: LOCK_STATE.IDLE };
+        const key = String(resourceKey).trim();
+        const cur = this.#locks.get(key);
+        if (!cur || cur.state === LOCK_STATE.IDLE) return { ok: true, state: LOCK_STATE.IDLE, resourceKey: key };
+        if (ownerId && cur.ownerId && String(ownerId) !== String(cur.ownerId)) {
+          return { ok: false, code: "LOCK_OWNER_MISMATCH", state: cur.state, resourceKey: key, ownerId: cur.ownerId };
+        }
+        if (confirmed !== true) {
+          const next = {
+            ...cur,
+            state: LOCK_STATE.UNKNOWN,
+            since: nowIso8(),
+            reason: reason || "abort_unconfirmed"
+          };
+          this.#locks.set(key, next);
+          this.#record({ action: "mark_unknown", resourceKey: key, ownerId: cur.ownerId, reason: next.reason, state: LOCK_STATE.UNKNOWN });
+          return { ok: true, state: LOCK_STATE.UNKNOWN, resourceKey: key, reason: next.reason };
+        }
+        this.#locks.delete(key);
+        this.#record({ action: "release", resourceKey: key, ownerId: cur.ownerId, state: LOCK_STATE.IDLE });
+        return { ok: true, state: LOCK_STATE.IDLE, resourceKey: key };
+      }
+      /** 恢复路径 1：只读健康探活确认目标空闲后复位 idle。 */
+      async recoverByHealthProbe(resourceKey, probeFn, { by = "health-probe" } = {}) {
+        const key = String(resourceKey ?? "").trim();
+        const cur = this.#locks.get(key);
+        if (!cur || cur.state !== LOCK_STATE.UNKNOWN) {
+          return { ok: true, recovered: false, state: cur?.state ?? LOCK_STATE.IDLE, resourceKey: key };
+        }
+        if (typeof probeFn !== "function") {
+          return { ok: false, recovered: false, state: LOCK_STATE.UNKNOWN, resourceKey: key, detail: "\u7F3A\u5C11\u53EA\u8BFB\u63A2\u6D3B\u51FD\u6570" };
+        }
+        let res = null;
+        try {
+          res = await probeFn();
+        } catch (error) {
+          return { ok: false, recovered: false, state: LOCK_STATE.UNKNOWN, resourceKey: key, detail: error?.message ?? String(error) };
+        }
+        if (res?.idle === true) {
+          this.#locks.delete(key);
+          this.#record({ action: "recover_probe", resourceKey: key, by, detail: res.detail ?? "probe-idle", state: LOCK_STATE.IDLE });
+          return { ok: true, recovered: true, state: LOCK_STATE.IDLE, resourceKey: key, detail: res.detail ?? null };
+        }
+        return { ok: false, recovered: false, state: LOCK_STATE.UNKNOWN, resourceKey: key, detail: res?.detail ?? "\u76EE\u6807\u5C1A\u672A\u786E\u8BA4\u7A7A\u95F2" };
+      }
+      /** 恢复路径 2：人工显式解锁。 */
+      forceReset(resourceKey, { by = "operator", reason = "manual-reset" } = {}) {
+        const key = String(resourceKey ?? "").trim();
+        const prev = this.#locks.get(key) ?? null;
+        this.#locks.delete(key);
+        this.#record({ action: "force_reset", resourceKey: key, by, reason, prevState: prev?.state ?? LOCK_STATE.IDLE, state: LOCK_STATE.IDLE });
+        return { ok: true, state: LOCK_STATE.IDLE, resourceKey: key, by, reason };
+      }
+      /** 恢复路径 3：进程重启/死进程残留 PID 清理。 */
+      clearStalePid(resourceKey, { currentPid = this.pid, isPidAlive = defaultPidAlive } = {}) {
+        const key = String(resourceKey ?? "").trim();
+        const cur = this.#locks.get(key);
+        if (!cur) return { ok: true, cleared: false, state: LOCK_STATE.IDLE, resourceKey: key };
+        const alive = Boolean(isPidAlive(cur.pid, currentPid));
+        if (alive) return { ok: false, cleared: false, state: cur.state, resourceKey: key, pid: cur.pid };
+        this.#locks.delete(key);
+        this.#record({ action: "clear_stale_pid", resourceKey: key, stalePid: cur.pid, state: LOCK_STATE.IDLE });
+        return { ok: true, cleared: true, state: LOCK_STATE.IDLE, resourceKey: key, stalePid: cur.pid };
+      }
+    };
+  }
+});
+
 // src/panel/activity.mjs
-import { appendFileSync as appendFileSync9, existsSync as existsSync24, readFileSync as readFileSync21, readdirSync as readdirSync4, statSync as statSync8 } from "node:fs";
+import { appendFileSync as appendFileSync9, existsSync as existsSync24, readFileSync as readFileSync22, readdirSync as readdirSync4, statSync as statSync8 } from "node:fs";
 import { createHash as createHash9 } from "node:crypto";
 import { execFile as execFile2 } from "node:child_process";
-import { join as join17, relative as relative2, resolve as resolve7 } from "node:path";
+import { join as join18, relative as relative2, resolve as resolve8 } from "node:path";
 import { promisify } from "node:util";
 function hhmm(iso) {
   const d = new Date(iso);
@@ -12337,14 +12852,14 @@ function appendActivity(sessionDir, record) {
     throw new Error(`\u672A\u77E5\u7684\u52A8\u6001\u7C7B\u578B\uFF1A${record?.kind ?? "(\u7A7A)"}`);
   }
   const line = JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), ...record }) + "\n";
-  appendFileSync9(join17(sessionDir, ACTIVITY_FILE), line, "utf8");
+  appendFileSync9(join18(sessionDir, ACTIVITY_FILE), line, "utf8");
   return record;
 }
 function readActivity(sessionDir) {
-  const file = join17(sessionDir, ACTIVITY_FILE);
+  const file = join18(sessionDir, ACTIVITY_FILE);
   if (!existsSync24(file)) return [];
   const out = [];
-  for (const line of readFileSync21(file, "utf8").split("\n")) {
+  for (const line of readFileSync22(file, "utf8").split("\n")) {
     if (!line.trim()) continue;
     try {
       const rec = JSON.parse(line);
@@ -12371,7 +12886,7 @@ function extractConclusion(text3) {
   return "";
 }
 function scopeOf(task, sessionDir) {
-  const workspace = task?.workspace ? resolve7(task.workspace) : join17(sessionDir, "artifacts");
+  const workspace = task?.workspace ? resolve8(task.workspace) : join18(sessionDir, "artifacts");
   const allowedPaths = Array.isArray(task?.allowedPaths) ? task.allowedPaths.map(toPosix) : [];
   const rel = toPosix(relative2(workspace, sessionDir));
   const ignore = rel && !rel.startsWith("..") ? [`${rel.replace(/\/+$/, "")}/`] : [];
@@ -12394,7 +12909,7 @@ function readSmall(abs, budget) {
     return { hash: `size:${st.size}`, lines: null };
   }
   try {
-    const buf = readFileSync21(abs);
+    const buf = readFileSync22(abs);
     budget.left -= buf.length;
     return { hash: createHash9("sha1").update(buf).digest("hex"), lines: countLines(buf) };
   } catch {
@@ -12493,7 +13008,7 @@ async function snapshotGit(scope) {
   const budget = { left: MAX_TOTAL_HASH_BYTES };
   for (const [path, entry] of files) {
     if (entry.status !== "?") continue;
-    const info = readSmall(join17(workspace, path), budget);
+    const info = readSmall(join18(workspace, path), budget);
     if (info) entry.lines = info.lines;
   }
   return { mode: "git", root: top, prefix, files, renames, commit, truncated, error: null };
@@ -12527,7 +13042,7 @@ function snapshotHash(scope) {
         return;
       }
       if (ent.isSymbolicLink()) continue;
-      const abs = join17(dir, ent.name);
+      const abs = join18(dir, ent.name);
       const rel = toPosix(relative2(workspace, abs));
       if (isIgnored(rel, scope.ignore)) continue;
       if (ent.isDirectory()) {
@@ -12706,7 +13221,7 @@ function buildSummary({ objective, tasks = [], activity = [], currentTaskId = nu
 function readJsonSafe(path, fallback = null) {
   if (!existsSync24(path)) return fallback;
   try {
-    return JSON.parse(readFileSync21(path, "utf8"));
+    return JSON.parse(readFileSync22(path, "utf8"));
   } catch {
     return fallback;
   }
@@ -12776,8 +13291,8 @@ var init_activity = __esm({
           if (snap.mode === "git" && !scope.repo) this.#repos.set(scope.workspace, { top: snap.root, prefix: snap.prefix });
           this.#baselines.set(task.taskId, { snap, scope, sessionDir: session.dir });
           return buildSummary({
-            objective: readJsonSafe(join17(session.dir, "meta.json"), {})?.objective ?? "",
-            tasks: readJsonSafe(join17(session.dir, "tasks.json"), []) ?? [],
+            objective: readJsonSafe(join18(session.dir, "meta.json"), {})?.objective ?? "",
+            tasks: readJsonSafe(join18(session.dir, "tasks.json"), []) ?? [],
             activity: readActivity(session.dir),
             currentTaskId: task.taskId
           });
@@ -12815,7 +13330,7 @@ var init_activity = __esm({
             }
             let summary = "";
             if (result.verification && existsSync24(task.outputPath)) {
-              summary = extractConclusion(readFileSync21(task.outputPath, "utf8"));
+              summary = extractConclusion(readFileSync22(task.outputPath, "utf8"));
             }
             const blocked = result.status === "blocked";
             appendActivity(session.dir, {
@@ -12840,15 +13355,15 @@ var init_activity = __esm({
 });
 
 // src/panel/workbench.mjs
-import { existsSync as existsSync25, mkdirSync as mkdirSync20, readFileSync as readFileSync22, readdirSync as readdirSync5, realpathSync as realpathSync3, renameSync as renameSync12, rmSync as rmSync2, rmdirSync, statSync as statSync9, writeFileSync as writeFileSync18 } from "node:fs";
+import { existsSync as existsSync25, mkdirSync as mkdirSync21, readFileSync as readFileSync23, readdirSync as readdirSync5, realpathSync as realpathSync3, renameSync as renameSync12, rmSync as rmSync2, rmdirSync, statSync as statSync9, writeFileSync as writeFileSync18 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { basename as basename4, dirname as dirname19, extname, isAbsolute as isAbsolute4, join as join18, relative as relative3, resolve as resolve8, sep as sep4 } from "node:path";
+import { basename as basename4, dirname as dirname20, extname, isAbsolute as isAbsolute5, join as join19, relative as relative3, resolve as resolve9, sep as sep5 } from "node:path";
 import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
 function readJsonSafe2(path, fallback = null) {
   if (!existsSync25(path)) return fallback;
   try {
-    return JSON.parse(readFileSync22(path, "utf8"));
+    return JSON.parse(readFileSync23(path, "utf8"));
   } catch {
     return fallback;
   }
@@ -12858,12 +13373,12 @@ function inside(child, root) {
     try {
       return realpathSync3(p);
     } catch {
-      return resolve8(p);
+      return resolve9(p);
     }
   };
   const c = norm2(child);
   const r = norm2(root);
-  return c === r || c.startsWith(r + sep4);
+  return c === r || c.startsWith(r + sep5);
 }
 function capabilityEligible(driver, task) {
   const caps = driver.capabilities;
@@ -12886,7 +13401,7 @@ function dispatch({ controller, sessionsRoot, lock, jobs, hub, log, agentTasks =
   const objective = String(body.objective ?? "").trim() || "\u5DE5\u4F5C\u53F0\u6D3E\u5355";
   const label = typeof body.sessionLabel === "string" && body.sessionLabel.trim() ? body.sessionLabel.trim().slice(0, 20) : "workbench";
   const session = createSessionDir(sessionsRoot, label, { create: false });
-  const artifactsDir = join18(session.dir, "artifacts");
+  const artifactsDir = join19(session.dir, "artifacts");
   const tasks = [];
   for (let i = 0; i < body.tasks.length; i++) {
     const raw = body.tasks[i];
@@ -12903,12 +13418,12 @@ function dispatch({ controller, sessionsRoot, lock, jobs, hub, log, agentTasks =
     }
     let outputPath = String(raw.outputPath ?? "").trim();
     if (!outputPath) {
-      outputPath = join18(artifactsDir, `${raw.taskId == null ? defaultName : taskId}.md`);
-    } else if (!isAbsolute4(outputPath)) {
+      outputPath = join19(artifactsDir, `${raw.taskId == null ? defaultName : taskId}.md`);
+    } else if (!isAbsolute5(outputPath)) {
       if (outputPath.includes(":")) {
         return { status: 400, payload: { error: `tasks[${i}].outputPath \u76F8\u5BF9\u8DEF\u5F84\u4E0D\u80FD\u5E26\u76D8\u7B26\uFF1A${outputPath}`, field: "outputPath", index: i } };
       }
-      const resolved = resolve8(artifactsDir, outputPath);
+      const resolved = resolve9(artifactsDir, outputPath);
       if (!inside(resolved, artifactsDir)) {
         return { status: 400, payload: { error: `tasks[${i}].outputPath \u76F8\u5BF9\u8DEF\u5F84\u8D8A\u754C\uFF1A${outputPath}`, field: "outputPath", index: i } };
       }
@@ -13000,8 +13515,8 @@ function dispatch({ controller, sessionsRoot, lock, jobs, hub, log, agentTasks =
     }
   };
   try {
-    mkdirSync20(artifactsDir, { recursive: true });
-    writeFileSync18(join18(session.dir, "tasks.json"), JSON.stringify(tasks, null, 2), "utf8");
+    mkdirSync21(artifactsDir, { recursive: true });
+    writeFileSync18(join19(session.dir, "tasks.json"), JSON.stringify(tasks, null, 2), "utf8");
     jobs.start({
       sessionId: session.id,
       dir: session.dir,
@@ -13038,7 +13553,7 @@ function dispatch({ controller, sessionsRoot, lock, jobs, hub, log, agentTasks =
   const review = body.autoReview;
   if (review && typeof review === "object" && review.driverId) {
     try {
-      writeFileSync18(join18(session.dir, "auto-review.json"), JSON.stringify({
+      writeFileSync18(join19(session.dir, "auto-review.json"), JSON.stringify({
         state: "pending",
         driverId: String(review.driverId).slice(0, 80),
         duty: typeof review.duty === "string" ? review.duty.slice(0, 600) : "",
@@ -13166,10 +13681,10 @@ function readArtifactFile(sessionDir, taskId) {
   if (typeof taskId !== "string" || !taskId) {
     return { status: 400, payload: { error: "\u9700\u8981 taskId \u53C2\u6570", field: "taskId" } };
   }
-  const tasks = readJsonSafe2(join18(sessionDir, "tasks.json")) ?? [];
+  const tasks = readJsonSafe2(join19(sessionDir, "tasks.json")) ?? [];
   const raw = tasks.find((t) => t.taskId === taskId) ?? tasks.find((t) => typeof t.outputPath === "string" && basename4(t.outputPath).toLowerCase() === `${taskId}.md`.toLowerCase());
   if (!raw) return { status: 404, payload: { error: `\u4F1A\u8BDD\u91CC\u6CA1\u6709\u4EFB\u52A1 ${taskId}` } };
-  const file = resolve8(String(raw.outputPath ?? ""));
+  const file = resolve9(String(raw.outputPath ?? ""));
   if (!inside(file, sessionDir)) {
     return { status: 403, payload: { error: `\u4EA7\u7269\u8DEF\u5F84\u8D8A\u754C\uFF1A${raw.outputPath}`, code: "path-escape" } };
   }
@@ -13180,7 +13695,7 @@ function readArtifactFile(sessionDir, taskId) {
   if (BINARY_EXTS.has(ext)) {
     return { status: 415, payload: { error: `\u4E8C\u8FDB\u5236\u4EA7\u7269\uFF08${ext}\uFF09\u672C\u9636\u6BB5\u4E0D\u652F\u6301\u5728\u7EBF\u8BFB\u53D6`, code: "binary-unsupported" } };
   }
-  const buf = readFileSync22(file);
+  const buf = readFileSync23(file);
   if (buf.subarray(0, 8192).includes(0)) {
     return { status: 415, payload: { error: "\u4EA7\u7269\u542B NUL \u5B57\u8282\uFF0C\u5224\u4E3A\u4E8C\u8FDB\u5236\uFF0C\u672C\u9636\u6BB5\u4E0D\u652F\u6301\u5728\u7EBF\u8BFB\u53D6", code: "binary-unsupported" } };
   }
@@ -13199,10 +13714,10 @@ function locateArtifactFile(sessionDir, taskId) {
   if (typeof taskId !== "string" || !taskId) {
     return { status: 400, payload: { error: "\u9700\u8981 taskId \u53C2\u6570", field: "taskId" } };
   }
-  const tasks = readJsonSafe2(join18(sessionDir, "tasks.json")) ?? [];
+  const tasks = readJsonSafe2(join19(sessionDir, "tasks.json")) ?? [];
   const raw = tasks.find((t) => t.taskId === taskId) ?? tasks.find((t) => typeof t.outputPath === "string" && basename4(t.outputPath).toLowerCase() === `${taskId}.md`.toLowerCase());
   if (!raw) return { status: 404, payload: { error: `\u4F1A\u8BDD\u91CC\u6CA1\u6709\u4EFB\u52A1 ${taskId}` } };
-  const file = resolve8(String(raw.outputPath ?? ""));
+  const file = resolve9(String(raw.outputPath ?? ""));
   if (!inside(file, sessionDir)) {
     return { status: 403, payload: { error: `\u4EA7\u7269\u8DEF\u5F84\u8D8A\u754C\uFF1A${raw.outputPath}`, code: "path-escape" } };
   }
@@ -13222,7 +13737,7 @@ function readArtifactRaw(sessionDir, taskId, opts = {}) {
     if (/[\\/]/.test(raw) || raw === ".." || raw === "." || raw.includes("\0")) {
       return { status: 403, payload: { error: `\u4EA7\u7269\u540D\u4E0D\u5408\u6CD5\uFF1A${raw}`, code: "path-escape" } };
     }
-    const file2 = join18(sessionDir, "artifacts", raw);
+    const file2 = join19(sessionDir, "artifacts", raw);
     if (!inside(file2, sessionDir)) {
       return { status: 403, payload: { error: `\u4EA7\u7269\u8DEF\u5F84\u8D8A\u754C\uFF1A${opts.name}`, code: "path-escape" } };
     }
@@ -13255,15 +13770,15 @@ function readArtifactRaw(sessionDir, taskId, opts = {}) {
       "cache-control": "no-store",
       "x-content-type-options": "nosniff"
     },
-    body: readFileSync22(file)
+    body: readFileSync23(file)
   };
 }
 function listArtifacts(sessionDir) {
-  const dir = join18(sessionDir, "artifacts");
+  const dir = join19(sessionDir, "artifacts");
   if (!existsSync25(dir) || !statSync9(dir).isDirectory()) {
     return { status: 200, payload: { files: [], dir: relative3(sessionDir, dir) || "artifacts" } };
   }
-  const tasks = readJsonSafe2(join18(sessionDir, "tasks.json")) ?? [];
+  const tasks = readJsonSafe2(join19(sessionDir, "tasks.json")) ?? [];
   const byFile = /* @__PURE__ */ new Map();
   for (const t of tasks) {
     if (typeof t.outputPath !== "string" || !t.outputPath) continue;
@@ -13272,7 +13787,7 @@ function listArtifacts(sessionDir) {
   const files = [];
   for (const ent of readdirSync5(dir, { withFileTypes: true })) {
     if (!ent.isFile()) continue;
-    const full = join18(dir, ent.name);
+    const full = join19(dir, ent.name);
     if (!inside(full, sessionDir)) continue;
     let st;
     try {
@@ -13302,13 +13817,13 @@ async function readTaskDiff(sessionDir, taskId) {
   if (typeof taskId !== "string" || !taskId) {
     return { status: 400, payload: { error: "\u9700\u8981 taskId \u53C2\u6570", field: "taskId" } };
   }
-  const tasks = readJsonSafe2(join18(sessionDir, "tasks.json")) ?? [];
+  const tasks = readJsonSafe2(join19(sessionDir, "tasks.json")) ?? [];
   const task = tasks.find((t) => t.taskId === taskId) ?? tasks.find((t) => typeof t.outputPath === "string" && basename4(t.outputPath).toLowerCase() === `${taskId}.md`.toLowerCase());
   if (!task) return { status: 404, payload: { error: `\u4F1A\u8BDD\u91CC\u6CA1\u6709\u4EFB\u52A1 ${taskId}` } };
   if (!task.workspace) {
     return { status: 200, payload: { base: null, files: [], reason: "no-workspace", message: "\u8FD9\u6761\u4EFB\u52A1\u6CA1\u6709\u586B\u6539\u52A8\u76EE\u5F55\uFF0C\u53EA\u6709\u4F1A\u8BDD\u4EA7\u7269\uFF0C\u6CA1\u6709 git \u57FA\u7EBF" } };
   }
-  const workspace = resolve8(String(task.workspace));
+  const workspace = resolve9(String(task.workspace));
   if (!existsSync25(workspace) || !statSync9(workspace).isDirectory()) {
     return { status: 200, payload: { base: null, files: [], reason: "no-workspace", message: `\u6539\u52A8\u76EE\u5F55\u4E0D\u5B58\u5728\uFF1A${task.workspace}` } };
   }
@@ -13327,7 +13842,7 @@ async function readTaskDiff(sessionDir, taskId) {
     return { status: 200, payload: { base: null, files: [], reason: "not-a-git-repo", message: `${hint}\uFF0C\u6CA1\u6709\u57FA\u7EBF\u53EF\u5BF9\u6BD4` } };
   }
   if (!top) return { status: 200, payload: { base: null, files: [], reason: "not-a-git-repo", message: "\u53D6\u4E0D\u5230\u4ED3\u5E93\u6839\u76EE\u5F55" } };
-  const paths = changed.slice(0, 40).map((f) => relative3(top, resolve8(workspace, String(f.path ?? ""))).replace(/\\/g, "/")).filter((p) => p && !p.startsWith("..") && !isAbsolute4(p));
+  const paths = changed.slice(0, 40).map((f) => relative3(top, resolve9(workspace, String(f.path ?? ""))).replace(/\\/g, "/")).filter((p) => p && !p.startsWith("..") && !isAbsolute5(p));
   if (!paths.length) {
     return { status: 200, payload: { base: "git HEAD", files: [], reason: "no-changes", message: "\u6539\u52A8\u6587\u4EF6\u90FD\u5728\u4ED3\u5E93\u5916\uFF0C\u65E0\u6CD5\u5BF9\u6BD4" } };
   }
@@ -13451,7 +13966,7 @@ var init_workbench = __esm({
             return true;
           } catch (e2) {
             try {
-              const trash = join18(tmpdir2(), `agent-collab-mutex-${process.pid}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+              const trash = join19(tmpdir2(), `agent-collab-mutex-${process.pid}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
               renameSync12(dir, trash);
               try {
                 rmSync2(trash, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
@@ -13479,8 +13994,8 @@ var init_workbench = __esm({
         let held = false;
         while (!held) {
           try {
-            mkdirSync20(dirname19(this.lockPath), { recursive: true });
-            mkdirSync20(dir);
+            mkdirSync21(dirname20(this.lockPath), { recursive: true });
+            mkdirSync21(dir);
             held = true;
           } catch (e) {
             if (e.code !== "EEXIST") return { ok: false, error: e.message };
@@ -13778,8 +14293,8 @@ data: ${JSON.stringify(payload)}
 });
 
 // src/panel/presets.mjs
-import { existsSync as existsSync26, mkdirSync as mkdirSync21, readFileSync as readFileSync23, renameSync as renameSync13, writeFileSync as writeFileSync19, copyFileSync as copyFileSync3 } from "node:fs";
-import { dirname as dirname20, isAbsolute as isAbsolute5, join as join19 } from "node:path";
+import { existsSync as existsSync26, mkdirSync as mkdirSync22, readFileSync as readFileSync24, renameSync as renameSync13, writeFileSync as writeFileSync19, copyFileSync as copyFileSync3 } from "node:fs";
+import { dirname as dirname21, isAbsolute as isAbsolute6, join as join20 } from "node:path";
 function builtinThreeRoles() {
   return {
     id: "builtin-three-roles",
@@ -13885,13 +14400,13 @@ function normalizeTaskTemplate(raw, i) {
   const title = str6(raw.title, 200);
   if (!title) throw new PresetError(`tasks[${i}] \u7F3A\u6807\u9898`, `tasks[${i}].title`);
   const workspace = str6(raw.workspace, 1e3);
-  if (workspace && !isAbsolute5(workspace)) throw new PresetError(`tasks[${i}].workspace \u5FC5\u987B\u662F\u7EDD\u5BF9\u8DEF\u5F84\uFF1A${workspace}`, `tasks[${i}].workspace`);
+  if (workspace && !isAbsolute6(workspace)) throw new PresetError(`tasks[${i}].workspace \u5FC5\u987B\u662F\u7EDD\u5BF9\u8DEF\u5F84\uFF1A${workspace}`, `tasks[${i}].workspace`);
   const allowedPaths = [];
   for (const item of Array.isArray(raw.allowedPaths) ? raw.allowedPaths : []) {
     const rawItem = String(item ?? "").trim();
     const value = rawItem.replace(/\\/g, "/").replace(/\/+$/, "");
     if (!value) continue;
-    if (isAbsolute5(rawItem) || /^[A-Za-z]:/.test(value) || value.split("/").includes("..")) {
+    if (isAbsolute6(rawItem) || /^[A-Za-z]:/.test(value) || value.split("/").includes("..")) {
       throw new PresetError(`tasks[${i}].allowedPaths \u5FC5\u987B\u662F\u76F8\u5BF9\u6539\u52A8\u76EE\u5F55\u7684\u8DEF\u5F84\uFF0C\u4E0D\u80FD\u662F\u7EDD\u5BF9\u8DEF\u5F84\uFF0C\u4E5F\u4E0D\u80FD\u5E26 ..\uFF1A${item}`, `tasks[${i}].allowedPaths`);
     }
     if (!allowedPaths.includes(value)) allowedPaths.push(value);
@@ -14118,7 +14633,7 @@ var init_presets = __esm({
       load() {
         if (!existsSync26(this.path)) return this.data;
         try {
-          const raw = JSON.parse(readFileSync23(this.path, "utf8"));
+          const raw = JSON.parse(readFileSync24(this.path, "utf8"));
           this.data = {
             version: 1,
             teams: Array.isArray(raw.teams) ? raw.teams : [],
@@ -14137,7 +14652,7 @@ var init_presets = __esm({
       }
       /** 原子写：先写 .tmp 再 rename，覆盖前留 .bak。 */
       save() {
-        mkdirSync21(dirname20(this.path), { recursive: true });
+        mkdirSync22(dirname21(this.path), { recursive: true });
         if (existsSync26(this.path)) {
           try {
             copyFileSync3(this.path, `${this.path}.bak`);
@@ -14257,8 +14772,8 @@ var init_presets = __esm({
 });
 
 // src/panel/agentTasks.mjs
-import { existsSync as existsSync27, mkdirSync as mkdirSync22, readFileSync as readFileSync24, renameSync as renameSync14, writeFileSync as writeFileSync20, copyFileSync as copyFileSync4 } from "node:fs";
-import { dirname as dirname21 } from "node:path";
+import { existsSync as existsSync27, mkdirSync as mkdirSync23, readFileSync as readFileSync25, renameSync as renameSync14, writeFileSync as writeFileSync20, copyFileSync as copyFileSync4 } from "node:fs";
+import { dirname as dirname22 } from "node:path";
 function normalizeStatus2(s) {
   const v = str7(s, 20);
   if (!v) return "pending";
@@ -14311,7 +14826,7 @@ var init_agentTasks = __esm({
       load() {
         if (!existsSync27(this.path)) return this.data;
         try {
-          const raw = JSON.parse(readFileSync24(this.path, "utf8"));
+          const raw = JSON.parse(readFileSync25(this.path, "utf8"));
           this.data = { version: 1, runs: Array.isArray(raw.runs) ? raw.runs : [] };
         } catch (error) {
           try {
@@ -14324,7 +14839,7 @@ var init_agentTasks = __esm({
         return this.data;
       }
       save() {
-        mkdirSync22(dirname21(this.path), { recursive: true });
+        mkdirSync23(dirname22(this.path), { recursive: true });
         if (existsSync27(this.path)) {
           try {
             copyFileSync4(this.path, `${this.path}.bak`);
@@ -14429,8 +14944,8 @@ var init_agentTasks = __esm({
 });
 
 // src/panel/memberBindings.mjs
-import { existsSync as existsSync28, mkdirSync as mkdirSync23, readFileSync as readFileSync25, renameSync as renameSync15, writeFileSync as writeFileSync21, copyFileSync as copyFileSync5 } from "node:fs";
-import { dirname as dirname22 } from "node:path";
+import { existsSync as existsSync28, mkdirSync as mkdirSync24, readFileSync as readFileSync26, renameSync as renameSync15, writeFileSync as writeFileSync21, copyFileSync as copyFileSync5 } from "node:fs";
+import { dirname as dirname23 } from "node:path";
 function text2(value, field, max, { required = true } = {}) {
   const out = String(value ?? "").trim();
   if (!out) {
@@ -14475,7 +14990,7 @@ var init_memberBindings = __esm({
       load() {
         if (!existsSync28(this.path)) return this.data;
         try {
-          const raw = JSON.parse(readFileSync25(this.path, "utf8"));
+          const raw = JSON.parse(readFileSync26(this.path, "utf8"));
           const bindings = raw && typeof raw.bindings === "object" && raw.bindings && !Array.isArray(raw.bindings) ? raw.bindings : {};
           const clean = {};
           for (const [driverId, row] of Object.entries(bindings)) {
@@ -14499,7 +15014,7 @@ var init_memberBindings = __esm({
         return this.data;
       }
       save() {
-        mkdirSync23(dirname22(this.path), { recursive: true });
+        mkdirSync24(dirname23(this.path), { recursive: true });
         if (existsSync28(this.path)) {
           try {
             copyFileSync5(this.path, `${this.path}.bak`);
@@ -14545,8 +15060,8 @@ var init_memberBindings = __esm({
 });
 
 // src/panel/autoReview.mjs
-import { existsSync as existsSync29, readFileSync as readFileSync26, writeFileSync as writeFileSync22 } from "node:fs";
-import { join as join20 } from "node:path";
+import { existsSync as existsSync29, readFileSync as readFileSync27, writeFileSync as writeFileSync22 } from "node:fs";
+import { join as join21 } from "node:path";
 function buildReviewBody({ execSessionId, objective, tasks = [], results = [], activity = [], autoReview }) {
   const resultOf = new Map(results.map((r) => [r.taskId, r]));
   const changeOf = new Map(activity.filter((r) => r.kind === "change").map((r) => [r.taskId, r]));
@@ -14558,7 +15073,7 @@ function buildReviewBody({ execSessionId, objective, tasks = [], results = [], a
     const c = changeOf.get(t.taskId) ?? null;
     const state = r.accepted ? "\u9A8C\u6536\u901A\u8FC7" : r.status === "pending" ? "\u5F85\u6279\u51C6" : r.status ? `\u6CA1\u6709\u901A\u8FC7\uFF08${r.status}\uFF09` : "\u6CA1\u6709\u6267\u884C";
     deliver.push(`- ${t.taskId} ${t.title}\uFF08${r.driverId ?? "\u6CA1\u6709\u6D3E\u7ED9\u6210\u5458"}\uFF0C${state}\uFF09`);
-    const conclusion = t.outputPath && existsSync29(t.outputPath) ? extractConclusion(readFileSync26(t.outputPath, "utf8")) : "";
+    const conclusion = t.outputPath && existsSync29(t.outputPath) ? extractConclusion(readFileSync27(t.outputPath, "utf8")) : "";
     if (conclusion) deliver.push(`  \u7ED3\u8BBA\uFF1A${conclusion}`);
     if (c?.collectError) deliver.push(`  \u6539\u52A8\uFF1A\u91C7\u96C6\u5931\u8D25\uFF1A${c.collectError}`);
     else if (c?.files?.length) {
@@ -14620,8 +15135,8 @@ var init_autoReview = __esm({
     REVIEW_SECTIONS = ["## \u7ED3\u8BBA", "## \u95EE\u9898", "## \u590D\u6838\u65B9\u5F0F"];
     RETRY_DELAYS_MS = [0, 5e3, 2e4, 6e4];
     MAX_LIST = 40;
-    sleep2 = (ms) => new Promise((resolve11) => {
-      const timer = setTimeout(resolve11, ms);
+    sleep2 = (ms) => new Promise((resolve12) => {
+      const timer = setTimeout(resolve12, ms);
       timer.unref?.();
     });
     AutoReviewer = class {
@@ -14713,10 +15228,10 @@ var init_autoReview = __esm({
         this.#note(info.dir, `\u6CA1\u6709\u81EA\u52A8\u6D3E\u5BA1\u67E5\u5355\uFF1A${why}`);
       }
       #save(dir, patch) {
-        const file = join20(dir, "auto-review.json");
+        const file = join21(dir, "auto-review.json");
         let prev = {};
         try {
-          prev = JSON.parse(readFileSync26(file, "utf8"));
+          prev = JSON.parse(readFileSync27(file, "utf8"));
         } catch {
         }
         writeFileSync22(file, JSON.stringify({ ...prev, ...patch }, null, 2), "utf8");
@@ -14734,9 +15249,9 @@ var init_autoReview = __esm({
 
 // src/notify/feishu-approval.mjs
 import { execFile as execFile4 } from "node:child_process";
-import { existsSync as existsSync30, readFileSync as readFileSync27 } from "node:fs";
+import { existsSync as existsSync30, readFileSync as readFileSync28 } from "node:fs";
 function defaultFeishuCliRunner(cliPath, args, { timeoutMs = DEFAULT_CLI_TIMEOUT_MS, env = null } = {}) {
-  return new Promise((resolve11) => {
+  return new Promise((resolve12) => {
     execFile4(cliPath, args, {
       timeout: timeoutMs,
       windowsHide: true,
@@ -14746,26 +15261,26 @@ function defaultFeishuCliRunner(cliPath, args, { timeoutMs = DEFAULT_CLI_TIMEOUT
     }, (error, stdout, stderr) => {
       if (error) {
         const detail = String(stderr || error.message || "").trim().slice(0, 500);
-        resolve11({ ok: false, error: `lark-cli \u8C03\u7528\u5931\u8D25\uFF1A${detail || error.message}` });
+        resolve12({ ok: false, error: `lark-cli \u8C03\u7528\u5931\u8D25\uFF1A${detail || error.message}` });
         return;
       }
       const text3 = String(stdout ?? "").trim();
       if (!text3) {
-        resolve11({ ok: false, error: "lark-cli \u65E0\u8F93\u51FA" });
+        resolve12({ ok: false, error: "lark-cli \u65E0\u8F93\u51FA" });
         return;
       }
       let parsed;
       try {
         parsed = JSON.parse(text3);
       } catch {
-        resolve11({ ok: false, error: `lark-cli \u8F93\u51FA\u4E0D\u662F JSON\uFF1A${text3.slice(0, 200)}` });
+        resolve12({ ok: false, error: `lark-cli \u8F93\u51FA\u4E0D\u662F JSON\uFF1A${text3.slice(0, 200)}` });
         return;
       }
       if (parsed && parsed.ok === false) {
-        resolve11({ ok: false, error: parsed.error?.message ?? parsed.error ?? "lark-cli \u8FD4\u56DE ok:false", raw: parsed });
+        resolve12({ ok: false, error: parsed.error?.message ?? parsed.error ?? "lark-cli \u8FD4\u56DE ok:false", raw: parsed });
         return;
       }
-      resolve11({ ok: true, data: parsed?.data ?? parsed });
+      resolve12({ ok: true, data: parsed?.data ?? parsed });
     });
   });
 }
@@ -14824,7 +15339,7 @@ function readEnvFile(path) {
   const out = {};
   if (!path || !existsSync30(path)) return out;
   try {
-    for (const rawLine of readFileSync27(path, "utf8").split(/\r?\n/)) {
+    for (const rawLine of readFileSync28(path, "utf8").split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line || line.startsWith("#")) continue;
       const eq = line.indexOf("=");
@@ -15750,8 +16265,8 @@ var init_prompt = __esm({
 });
 
 // src/room/store.mjs
-import { mkdirSync as mkdirSync24, appendFileSync as appendFileSync10, existsSync as existsSync31, readFileSync as readFileSync28, writeFileSync as writeFileSync23 } from "node:fs";
-import { join as join21 } from "node:path";
+import { mkdirSync as mkdirSync25, appendFileSync as appendFileSync10, existsSync as existsSync31, readFileSync as readFileSync29, writeFileSync as writeFileSync23 } from "node:fs";
+import { join as join22 } from "node:path";
 var RoomStore;
 var init_store = __esm({
   "src/room/store.mjs"() {
@@ -15760,14 +16275,14 @@ var init_store = __esm({
         this.rootDir = rootDir;
       }
       dirOf(roomId) {
-        return join21(this.rootDir, roomId);
+        return join22(this.rootDir, roomId);
       }
       /** 建房间：写 meta + 首批事件。已存在就报错，避免覆盖别人的历史。 */
       create(roomId, meta, events) {
         const dir = this.dirOf(roomId);
         if (existsSync31(dir)) throw new Error(`\u623F\u95F4\u5DF2\u5B58\u5728\uFF1A${roomId}`);
-        mkdirSync24(dir, { recursive: true });
-        writeFileSync23(join21(dir, "meta.json"), JSON.stringify(meta, null, 2), "utf8");
+        mkdirSync25(dir, { recursive: true });
+        writeFileSync23(join22(dir, "meta.json"), JSON.stringify(meta, null, 2), "utf8");
         this.append(roomId, events);
         return dir;
       }
@@ -15775,15 +16290,15 @@ var init_store = __esm({
         if (!events?.length) return;
         const dir = this.dirOf(roomId);
         const lines = events.map((e) => JSON.stringify(e)).join("\n") + "\n";
-        appendFileSync10(join21(dir, "events.jsonl"), lines, "utf8");
+        appendFileSync10(join22(dir, "events.jsonl"), lines, "utf8");
       }
       load(roomId) {
         const dir = this.dirOf(roomId);
-        const metaPath = join21(dir, "meta.json");
-        const eventsPath = join21(dir, "events.jsonl");
+        const metaPath = join22(dir, "meta.json");
+        const eventsPath = join22(dir, "events.jsonl");
         if (!existsSync31(metaPath)) throw new Error(`\u623F\u95F4\u4E0D\u5B58\u5728\uFF1A${roomId}`);
-        const meta = JSON.parse(readFileSync28(metaPath, "utf8"));
-        const raw = existsSync31(eventsPath) ? readFileSync28(eventsPath, "utf8") : "";
+        const meta = JSON.parse(readFileSync29(metaPath, "utf8"));
+        const raw = existsSync31(eventsPath) ? readFileSync29(eventsPath, "utf8") : "";
         const events = raw.split("\n").filter(Boolean).map((line, i) => {
           try {
             return JSON.parse(line);
@@ -15808,13 +16323,14 @@ var init_runner = __esm({
     TURN_FAILED_PLACEHOLDER = "\uFF08\u672C\u5E2D\u672A\u54CD\u5E94\uFF0C\u5DF2\u8DF3\u8FC7\uFF09";
     MAX_CONSECUTIVE_FAILURES = 3;
     RoomRunner = class {
-      constructor({ store, ruleset, agents, clock, onEvent, random, roomId, stepTimeoutMs, onHeartbeat }) {
+      constructor({ store, ruleset, agents, clock, onEvent, eventBus = null, random, roomId, stepTimeoutMs, onHeartbeat }) {
         this.store = store;
         this.ruleset = ruleset;
         this.agents = agents instanceof Map ? agents : new Map(Object.entries(agents ?? {}));
         this.clock = clock ?? (() => 0);
         this.onEvent = onEvent ?? (() => {
         });
+        this.eventBus = eventBus ?? null;
         this.onHeartbeat = onHeartbeat ?? (() => {
         });
         this.random = random ?? (() => 0);
@@ -15825,6 +16341,33 @@ var init_runner = __esm({
         this.consecutiveFailures = 0;
         this.state = null;
         this.seq = 1;
+      }
+      /**
+       * 统一事件派发：兼容旧 onEvent，同时按最小保序信封发往共享 EventBus（含 roomId / round / 递增 seq）。
+       * 任一回调或订阅者抛错均严格隔离，绝不打崩会议室推进。
+       */
+      #emitEvents(events) {
+        for (const e of events) {
+          try {
+            this.onEvent(e);
+          } catch {
+          }
+          if (this.eventBus && typeof this.eventBus.emit === "function") {
+            try {
+              this.eventBus.emit({
+                type: `room.${e.type}`,
+                roomId: this.roomId,
+                round: e.round ?? 0,
+                seq: e.seq,
+                phase: e.phase ?? null,
+                actorId: e.actorId ?? null,
+                at: e.at,
+                payload: e.payload
+              });
+            } catch {
+            }
+          }
+        }
       }
       /** 给一次 Act 套墙钟上限。不传上限或传 0 就退化成原来的「无限等」。 */
       #race(promise, actorId) {
@@ -15933,7 +16476,7 @@ var init_runner = __esm({
             }))
           }, events);
         }
-        for (const e of events) this.onEvent(e);
+        this.#emitEvents(events);
         return { state, events };
       }
       /** 从已落盘的房间恢复：回放事件重建状态，不重新发牌。 */
@@ -15978,7 +16521,7 @@ var init_runner = __esm({
               this.state = rejected.state;
               this.seq = rejected.nextSeq;
               if (this.store) this.store.append(this.roomId, rejected.events);
-              for (const e of rejected.events) this.onEvent(e);
+              this.#emitEvents(rejected.events);
             } catch {
             }
           }
@@ -15998,7 +16541,7 @@ var init_runner = __esm({
         this.seq = result.nextSeq;
         if (!action.failed && !action.timeout) this.consecutiveFailures = 0;
         if (this.store) this.store.append(this.roomId, result.events);
-        for (const e of result.events) this.onEvent(e);
+        this.#emitEvents(result.events);
         return result;
       }
       /** 跑到终局或步数上限。步数上限是硬保险，防止规则集写错导致死循环。 */
@@ -17309,8 +17852,8 @@ var init_workbenchClient = __esm({
         this.detail = detail;
       }
     };
-    sleep3 = (ms) => new Promise((resolve11) => {
-      setTimeout(resolve11, ms);
+    sleep3 = (ms) => new Promise((resolve12) => {
+      setTimeout(resolve12, ms);
     });
     WorkbenchHttpClient = class {
       constructor({
@@ -17502,27 +18045,8 @@ var init_workbenchClient = __esm({
 });
 
 // src/room/taskAgent.mjs
-import { appendFileSync as appendFileSync11, mkdirSync as mkdirSync25 } from "node:fs";
-import { join as join22 } from "node:path";
-function deliveryContract(pending, light = false) {
-  const allowed = pending?.allowedActions ?? [];
-  if (light) {
-    return `
-\u4EA7\u7269\u53EA\u5199\u4E00\u4E2A JSON \u5BF9\u8C61\uFF08\u52A8\u4F5C\uFF1A${allowed.join("/")}\uFF09\uFF0C\u4E0D\u8981\u89E3\u91CA\u3001\u56F4\u680F\u3001\u300C## \u56DE\u62A5\u300D\u3002`;
-  }
-  return [
-    "",
-    "\u3010\u4EA4\u4ED8\u5951\u7EA6\u3011",
-    "\u4EA7\u7269\u6587\u4EF6\u91CC\u53EA\u5199\u4E00\u4E2A JSON \u5BF9\u8C61\uFF1A\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981 Markdown \u56F4\u680F\u3001\u4E0D\u8981\u300C## \u56DE\u62A5\u300D\u3002",
-    allowed.length ? `\u672C\u56DE\u5408\u52A8\u4F5C\u53EA\u80FD\u662F\uFF1A${allowed.join(" / ")}\uFF1B\u5177\u4F53\u5F62\u72B6\u89C1\u4E0A\u9762\u7684\u3010\u8F93\u51FA\u683C\u5F0F\u3011\u3002` : ""
-  ].filter(Boolean).join("\n");
-}
-function retryHint(reason) {
-  return `
-
-\u3010\u4E0A\u6B21\u5931\u8D25\u3011${reason}
-\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u89E3\u91CA\u3002`;
-}
+import { appendFileSync as appendFileSync11, mkdirSync as mkdirSync26 } from "node:fs";
+import { join as join23 } from "node:path";
 function validateActionShape(action, pending) {
   const allowed = pending?.allowedActions ?? [];
   if (!allowed.includes(action.action)) {
@@ -17550,10 +18074,7 @@ function validateActionShape(action, pending) {
   }
   return { ok: true };
 }
-function shortId(roomId) {
-  return String(roomId ?? "room").slice(-12);
-}
-var JsonlTurnLedger, WorkbenchTaskAgent;
+var JsonlTurnLedger;
 var init_taskAgent = __esm({
   "src/room/taskAgent.mjs"() {
     init_prompt();
@@ -17561,7 +18082,7 @@ var init_taskAgent = __esm({
     JsonlTurnLedger = class {
       constructor(dir) {
         this.dir = dir;
-        this.path = join22(dir, "turns.jsonl");
+        this.path = join23(dir, "turns.jsonl");
       }
       /**
        * 只记元数据。不记 view.private、不记角色、不记 prompt 原文——
@@ -17582,267 +18103,209 @@ var init_taskAgent = __esm({
           attempt: entry.attempt ?? 1,
           error: entry.error ?? null
         };
-        mkdirSync25(this.dir, { recursive: true });
+        mkdirSync26(this.dir, { recursive: true });
         appendFileSync11(this.path, `${JSON.stringify(record)}
 `, "utf8");
         return record;
       }
     };
-    WorkbenchTaskAgent = class {
-      constructor({ id, driverId, client, ruleset, ledger = null, now: now2 = () => 0, maxAttempts = 2, conversationId = null, accountKey = null }) {
+  }
+});
+
+// src/room/invokeAgent.mjs
+function extractAction(text3, mode) {
+  const raw = String(text3 ?? "");
+  if (mode === "inline") {
+    const last = lastActionObject(raw);
+    if (last?.ok) return { ok: true, action: last.action };
+  }
+  try {
+    return { ok: true, action: parseAction(raw) };
+  } catch {
+    const fallback = lastActionObject(raw);
+    if (fallback?.ok) return { ok: true, action: fallback.action };
+    return { ok: false, error: "\u8F93\u51FA\u91CC\u6CA1\u6709\u5408\u6CD5\u52A8\u4F5C JSON" };
+  }
+}
+var PLACEHOLDER_CONTENT, InvokeRoomAgent;
+var init_invokeAgent = __esm({
+  "src/room/invokeAgent.mjs"() {
+    init_invoke();
+    init_prompt();
+    init_taskAgent();
+    PLACEHOLDER_CONTENT = "\u4F60\u7684\u53D1\u8A00";
+    InvokeRoomAgent = class {
+      constructor({
+        id,
+        driver,
+        driverId = null,
+        ruleset = null,
+        sessionsRoot = null,
+        locks = null,
+        resourceKey = null,
+        eventBus = null,
+        mode = "task",
+        timeoutMs = 9e4,
+        pollIntervalMs = 40,
+        maxAttempts = 2,
+        conversationRef = null,
+        ledger = null,
+        now: now2 = () => Date.now()
+      }) {
+        if (!id) throw new Error("InvokeRoomAgent \u9700\u8981 id");
         this.id = id;
-        this.driverId = driverId;
-        this.client = client;
+        this.driver = driver ?? null;
+        this.driverId = driverId ?? driver?.id ?? id;
         this.ruleset = ruleset;
+        this.sessionsRoot = sessionsRoot;
+        this.locks = locks;
+        this.resourceKey = resourceKey;
+        this.eventBus = eventBus;
+        this.mode = mode === "inline" ? "inline" : "task";
+        this.timeoutMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : 9e4;
+        this.pollIntervalMs = Math.max(20, Number(pollIntervalMs) || 40);
+        this.maxAttempts = Math.max(1, Number(maxAttempts) || 2);
+        this.conversationRef = conversationRef;
         this.ledger = ledger;
         this.now = now2;
-        this.maxAttempts = maxAttempts;
-        this.conversationId = conversationId;
-        this.accountKey = accountKey;
       }
-      /**
-       * 组一张单。
-       * 不传 planId / role：房间玩家不是三位置方案里的执行或审查，套错会派错人。
-       * 不传 workspace / allowedPaths：本轮 Agent 只写自己的发言产物，不改项目文件。
-       */
-      buildPayload({ view, pending }) {
-        const room = view.room;
-        const prompt = buildPrompt3(view, this.ruleset);
-        const phaseName = typeof this.ruleset?.phaseName === "function" ? this.ruleset.phaseName(room.phase) : room.phase;
-        const task = {
-          // 标题给人看：不写 night.wolves 这种内部 id，一眼能看出这轮是什么事、轮到谁
-          title: `\u4F1A\u8BAE\u5385 \u7B2C${room.round}\u8F6E ${phaseName}\uFF5C${pending.actorId}`,
-          brief: prompt + deliveryContract(pending, Boolean(this.ruleset?.lightPrompt)),
-          permissionNeeded: "write",
-          requiredCapabilities: ["file-write"],
-          deadlineMs: 6e5,
-          acceptance: {
-            minBytes: 20,
-            mustContain: ["action"]
-          }
-        };
-        if (this.conversationId) {
-          task.conversationRef = {
-            driverId: this.driverId,
-            accountKey: this.accountKey || this.driverId,
-            conversationId: this.conversationId
-          };
-        }
-        return {
-          objective: `\u4F1A\u8BAE\u5385 ${room.id}\uFF1A${room.topic}`,
-          sessionLabel: `room-${shortId(room.id)}-r${room.round}-${pending.actorId}`,
-          driverId: this.driverId,
-          // 真成员才排除 mock；mock 成员自己就是用来演练的
-          excludeMocks: !String(this.driverId).startsWith("mock"),
-          autoReview: false,
-          skipDiscussion: true,
-          tasks: [task]
-        };
-      }
-      async act({ view, pending }) {
+      async act({ prompt, view, pending }) {
+        const roomId = String(view?.room?.id ?? "room");
+        const round = Number(view?.room?.round ?? 0);
+        const actorId = String(pending?.actorId ?? this.id);
+        const allowed = pending?.allowedActions ?? [];
         let lastError = null;
         for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
-          const payload = this.buildPayload({ view, pending });
-          if (attempt > 1 && lastError) {
-            payload.tasks[0].brief += retryHint(lastError);
+          const retryNote = lastError ? `
+
+\u3010\u4E0A\u6B21\u5931\u8D25\u3011${lastError}
+\u53EA\u8F93\u51FA\u4E00\u4E2A\u5408\u6CD5 JSON \u5BF9\u8C61\uFF0C\u4E0D\u8981\u89E3\u91CA\u3002` : "";
+          const contract = this.mode === "task" && allowed.length ? `
+\u53EA\u8F93\u51FA\u4E00\u4E2A JSON \u5BF9\u8C61\uFF08\u5141\u8BB8\u52A8\u4F5C\uFF1A${allowed.join(" / ")}\uFF09\uFF0C\u4E0D\u8981\u89E3\u91CA\u6216\u9644\u52A0\u95F2\u804A\u3002` : "";
+          const fullPrompt = `${prompt}${contract}${retryNote}`;
+          const taskId = `room-${roomId}-r${round}-${actorId}-a${attempt}`;
+          const res = await invokeAgent(
+            this.driver,
+            {
+              agentId: this.driverId,
+              taskId,
+              title: `\u4F1A\u8BAE\u5BA4 ${roomId} \u7B2C ${round} \u8F6E ${actorId}`,
+              prompt: fullPrompt,
+              timeoutMs: this.timeoutMs,
+              mode: this.mode,
+              conversationRef: this.conversationRef
+            },
+            {
+              sessionsRoot: this.sessionsRoot,
+              sessionId: `room-${roomId}`,
+              resourceKey: this.resourceKey,
+              locks: this.locks,
+              pollIntervalMs: this.pollIntervalMs,
+              events: this.eventBus
+            }
+          );
+          if (res.status === "timeout") {
+            lastError = res.error?.message ?? "\u8C03\u7528\u8D85\u65F6";
+            this.#record({ view, pending, taskId, attempt, accepted: false, error: lastError, actionType: null });
+            const err2 = new Error(lastError);
+            err2.code = "agent_timeout";
+            throw err2;
           }
-          let outcome = null;
-          try {
-            outcome = await this.client.runTurn(payload);
-          } catch (error) {
-            lastError = `${error.code ?? "unknown"}\uFF1A${error.message}`;
-            const retryable = error instanceof WorkbenchError ? error.retryable : false;
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, sessionId: null, taskId: null, actionType: null });
-            if (!retryable || attempt >= this.maxAttempts) throw error;
+          if (res.status === "unknown") {
+            lastError = res.error?.message ?? "\u8D85\u65F6\u4E14\u672A\u786E\u8BA4\u505C\u6B62\uFF08\u9501\u5DF2\u7F6E\u4E3A unknown\uFF09";
+            this.#record({ view, pending, taskId, attempt, accepted: false, error: lastError, actionType: null });
+            const err2 = new Error(lastError);
+            err2.code = "delivery_unknown";
+            throw err2;
+          }
+          if (res.status !== "succeeded") {
+            lastError = `${res.error?.code ?? "invoke_failed"}\uFF1A${res.error?.message ?? "\u6210\u5458\u6267\u884C\u5931\u8D25"}`;
+            this.#record({ view, pending, taskId, attempt, accepted: false, error: lastError, actionType: null });
+            if (res.error?.code === "RESOURCE_LOCK_UNKNOWN" || attempt >= this.maxAttempts) {
+              const err2 = new Error(lastError);
+              err2.code = res.error?.code ?? "agent_failed";
+              throw err2;
+            }
             continue;
           }
-          let action = null;
-          try {
-            action = parseAction(outcome.text);
-          } catch (error) {
-            lastError = `parse_failed\uFF1A${error.message}`;
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, sessionId: outcome.sessionId, taskId: outcome.taskId, actionType: null });
+          const parsed = extractAction(res.text, this.mode);
+          if (!parsed.ok) {
+            lastError = `parse_failed\uFF1A${parsed.error}`;
+            this.#record({ view, pending, taskId, attempt, accepted: false, error: lastError, actionType: null });
             if (attempt >= this.maxAttempts) {
-              throw new WorkbenchError("parse_failed", lastError, { retryable: false, detail: outcome });
+              const err2 = new Error(lastError);
+              err2.code = "parse_failed";
+              throw err2;
+            }
+            continue;
+          }
+          const action = parsed.action;
+          if (action.action === "speak" && String(action.content ?? "").trim() === PLACEHOLDER_CONTENT) {
+            lastError = "parse_failed\uFF1A\u56DE\u590D\u4EC5\u4E3A\u793A\u4F8B\u5360\u4F4D\u6587\u6848\uFF0C\u6CA1\u6709\u771F\u5B9E\u53D1\u8A00";
+            this.#record({ view, pending, taskId, attempt, accepted: false, error: lastError, actionType: action.action });
+            if (attempt >= this.maxAttempts) {
+              const err2 = new Error(lastError);
+              err2.code = "parse_failed";
+              throw err2;
             }
             continue;
           }
           const shape = validateActionShape(action, pending);
           if (!shape.ok) {
             lastError = `${shape.code}\uFF1A${shape.error}`;
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, sessionId: outcome.sessionId, taskId: outcome.taskId, actionType: action.action });
+            this.#record({ view, pending, taskId, attempt, accepted: false, error: lastError, actionType: action.action });
             if (attempt >= this.maxAttempts) {
-              throw new WorkbenchError(shape.code, shape.error, { retryable: false, detail: { action, outcome } });
+              const err2 = new Error(lastError);
+              err2.code = shape.code;
+              throw err2;
             }
             continue;
           }
           this.#record({
             view,
             pending,
+            taskId,
             attempt,
             accepted: true,
             error: null,
-            sessionId: outcome.sessionId,
-            taskId: outcome.taskId,
             actionType: action.action
           });
           return action;
         }
-        throw new WorkbenchError("exhausted", `\u5C1D\u8BD5 ${this.maxAttempts} \u6B21\u4ECD\u5931\u8D25\uFF1A${lastError}`, { retryable: false });
+        const err = new Error(`\u5C1D\u8BD5 ${this.maxAttempts} \u6B21\u4ECD\u5931\u8D25\uFF1A${lastError}`);
+        err.code = "agent_failed";
+        throw err;
       }
-      #record({ view, pending, attempt, accepted, error, sessionId, taskId, actionType }) {
-        if (!this.ledger) return null;
-        return this.ledger.append({
-          at: this.now(),
-          roomId: view.room.id,
-          round: view.room.round,
-          phase: view.room.phase,
-          actorId: pending.actorId,
-          driverId: this.driverId,
-          sessionId,
-          taskId,
-          accepted,
-          actionType,
-          attempt,
-          error
-        });
+      #record({ view, pending, taskId, attempt, accepted, error, actionType }) {
+        if (!this.ledger || typeof this.ledger.append !== "function") return null;
+        try {
+          return this.ledger.append({
+            at: this.now(),
+            roomId: view?.room?.id ?? null,
+            round: view?.room?.round ?? 0,
+            phase: view?.room?.phase ?? null,
+            actorId: pending?.actorId ?? this.id,
+            driverId: this.driverId,
+            sessionId: view?.room?.id ? `room-${view.room.id}` : null,
+            taskId,
+            accepted,
+            actionType,
+            attempt,
+            error
+          });
+        } catch {
+          return null;
+        }
       }
     };
   }
 });
 
 // src/room/quickAgent.mjs
-var PLACEHOLDER_CONTENT, QuickAgent;
 var init_quickAgent = __esm({
   "src/room/quickAgent.mjs"() {
     init_prompt();
     init_taskAgent();
-    PLACEHOLDER_CONTENT = "\u4F60\u7684\u53D1\u8A00";
-    QuickAgent = class {
-      constructor({
-        id,
-        driverId,
-        driver,
-        ruleset,
-        ledger = null,
-        now: now2 = () => 0,
-        conversationRef = null,
-        captureTimeoutMs = 9e4,
-        maxAttempts = 2
-      }) {
-        this.id = id;
-        this.driverId = driverId;
-        this.driver = driver;
-        this.ruleset = ruleset;
-        this.ledger = ledger;
-        this.now = now2;
-        this.conversationRef = conversationRef;
-        this.captureTimeoutMs = captureTimeoutMs;
-        this.maxAttempts = maxAttempts;
-      }
-      async act({ prompt, view, pending }) {
-        if (!this.driver || typeof this.driver.inlineCapture !== "function") {
-          const e2 = new Error(`\u6210\u5458 ${this.driverId} \u4E0D\u652F\u6301 inline-capture\uFF0C\u4E0D\u80FD\u8D70\u5FEB\u804A`);
-          e2.code = "agent_failed";
-          throw e2;
-        }
-        let lastError = null;
-        for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
-          let captured;
-          try {
-            captured = await this.driver.inlineCapture({
-              prompt,
-              conversationRef: this.conversationRef,
-              timeoutMs: this.captureTimeoutMs
-            });
-          } catch (error) {
-            lastError = `capture_failed\uFF1A${error.message}`;
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, actionType: null });
-            if (attempt >= this.maxAttempts) {
-              const e2 = new Error(lastError);
-              e2.code = "agent_failed";
-              throw e2;
-            }
-            continue;
-          }
-          if (!captured || captured.ok === false) {
-            lastError = `capture_failed\uFF1A${captured?.reason ?? "\u65E0\u56DE\u590D"}`;
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, actionType: null });
-            if (attempt >= this.maxAttempts) {
-              const e2 = new Error(lastError);
-              e2.code = "agent_failed";
-              throw e2;
-            }
-            continue;
-          }
-          const extracted = lastActionObject(captured.text ?? "");
-          if (!extracted.ok) {
-            lastError = "parse_failed\uFF1A\u56DE\u590D\u91CC\u6CA1\u6709\u5408\u6CD5\u52A8\u4F5C JSON";
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, actionType: null });
-            if (attempt >= this.maxAttempts) {
-              const e2 = new Error(lastError);
-              e2.code = "parse_failed";
-              throw e2;
-            }
-            continue;
-          }
-          const action = extracted.action;
-          if (action.action === "speak" && String(action.content ?? "").trim() === PLACEHOLDER_CONTENT) {
-            lastError = "parse_failed\uFF1A\u56DE\u590D\u53EA\u662F\u63D0\u793A\u8BCD\u793A\u4F8B\u5360\u4F4D\uFF0C\u6CA1\u6709\u771F\u5B9E\u53D1\u8A00";
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, actionType: action.action });
-            if (attempt >= this.maxAttempts) {
-              const e2 = new Error(lastError);
-              e2.code = "parse_failed";
-              throw e2;
-            }
-            continue;
-          }
-          const shape = validateActionShape(action, pending);
-          if (!shape.ok) {
-            lastError = `${shape.code}\uFF1A${shape.error}`;
-            this.#record({ view, pending, attempt, accepted: false, error: lastError, actionType: action.action });
-            if (attempt >= this.maxAttempts) {
-              const e2 = new Error(lastError);
-              e2.code = shape.code;
-              throw e2;
-            }
-            continue;
-          }
-          this.#record({
-            view,
-            pending,
-            attempt,
-            accepted: true,
-            error: null,
-            actionType: action.action,
-            elapsedMs: captured.elapsedMs ?? null
-          });
-          return action;
-        }
-        const e = new Error(`\u5C1D\u8BD5 ${this.maxAttempts} \u6B21\u4ECD\u5931\u8D25\uFF1A${lastError}`);
-        e.code = "agent_failed";
-        throw e;
-      }
-      #record({ view, pending, attempt, accepted, error, actionType, elapsedMs = null }) {
-        if (!this.ledger) return null;
-        return this.ledger.append({
-          at: this.now(),
-          roomId: view.room.id,
-          round: view.room.round,
-          phase: view.room.phase,
-          actorId: pending.actorId,
-          driverId: this.driverId,
-          mode: "quick",
-          sessionId: null,
-          taskId: null,
-          accepted,
-          actionType,
-          attempt,
-          elapsedMs,
-          error
-        });
-      }
-    };
   }
 });
 
@@ -17853,8 +18316,8 @@ async function withTimeout(promise, ms) {
   try {
     return await Promise.race([
       promise,
-      new Promise((resolve11) => {
-        timer = setTimeout(() => resolve11(null), ms);
+      new Promise((resolve12) => {
+        timer = setTimeout(() => resolve12(null), ms);
       })
     ]);
   } finally {
@@ -17901,16 +18364,16 @@ var init_conversationResolve = __esm({
 // src/room/manualAgent.mjs
 import {
   existsSync as existsSync32,
-  mkdirSync as mkdirSync26,
-  readFileSync as readFileSync29,
+  mkdirSync as mkdirSync27,
+  readFileSync as readFileSync30,
   renameSync as renameSync16,
   unlinkSync,
   writeFileSync as writeFileSync24
 } from "node:fs";
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 import { randomUUID as randomUUID15 } from "node:crypto";
 function sleep4(ms) {
-  return new Promise((resolve11) => setTimeout(resolve11, ms));
+  return new Promise((resolve12) => setTimeout(resolve12, ms));
 }
 function writeJsonAtomic3(file, value) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
@@ -17956,12 +18419,12 @@ var init_manualAgent = __esm({
         this.timeoutMs = timeoutMs;
         this.now = now2;
         this.onPending = onPending;
-        this.dir = join23(roomDir, "manual");
-        this.pendingPath = join23(this.dir, "pending.json");
-        this.actionPath = join23(this.dir, "action.json");
+        this.dir = join24(roomDir, "manual");
+        this.pendingPath = join24(this.dir, "pending.json");
+        this.actionPath = join24(this.dir, "action.json");
       }
       async act({ prompt, view }) {
-        mkdirSync26(this.dir, { recursive: true });
+        mkdirSync27(this.dir, { recursive: true });
         const actionId = randomUUID15();
         removeIfExists(this.actionPath);
         writeJsonAtomic3(this.pendingPath, {
@@ -17997,7 +18460,7 @@ var init_manualAgent = __esm({
           if (!existsSync32(this.actionPath)) continue;
           let action;
           try {
-            action = JSON.parse(readFileSync29(this.actionPath, "utf8"));
+            action = JSON.parse(readFileSync30(this.actionPath, "utf8"));
           } catch {
             continue;
           }
@@ -18074,6 +18537,7 @@ var init_room = __esm({
     init_formats();
     init_workbenchClient();
     init_taskAgent();
+    init_invokeAgent();
     init_quickAgent();
     init_conversationResolve();
     init_manualAgent();
@@ -18096,8 +18560,8 @@ var init_room = __esm({
 });
 
 // src/panel/fleet.mjs
-import { existsSync as existsSync33, readFileSync as readFileSync30, readdirSync as readdirSync6 } from "node:fs";
-import { join as join24 } from "node:path";
+import { existsSync as existsSync33, readFileSync as readFileSync31, readdirSync as readdirSync6 } from "node:fs";
+import { join as join25 } from "node:path";
 function readFleet(sessionsRoot, { limit = 80, labelOf = null } = {}) {
   const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 300) : 80;
   let names = [];
@@ -18111,21 +18575,21 @@ function readFleet(sessionsRoot, { limit = 80, labelOf = null } = {}) {
   const tasks = [];
   const skipped = { noLedger: 0, badLines: 0 };
   for (const sessionId of picked) {
-    const dir = join24(sessionsRoot, sessionId);
-    const ledgerPath = join24(dir, "ledger.jsonl");
+    const dir = join25(sessionsRoot, sessionId);
+    const ledgerPath = join25(dir, "ledger.jsonl");
     if (!existsSync33(ledgerPath)) {
       skipped.noLedger += 1;
       continue;
     }
     let label = sessionId;
     try {
-      const meta = JSON.parse(readFileSync30(join24(dir, "meta.json"), "utf8"));
+      const meta = JSON.parse(readFileSync31(join25(dir, "meta.json"), "utf8"));
       label = String(meta.objective ?? meta.label ?? sessionId).trim() || sessionId;
     } catch {
     }
     let raw = "";
     try {
-      raw = readFileSync30(ledgerPath, "utf8");
+      raw = readFileSync31(ledgerPath, "utf8");
     } catch {
       skipped.noLedger += 1;
       continue;
@@ -18255,8 +18719,8 @@ var init_fleet = __esm({
 });
 
 // src/panel/conversations-usage.mjs
-import { existsSync as existsSync34, readFileSync as readFileSync31, readdirSync as readdirSync7 } from "node:fs";
-import { join as join25 } from "node:path";
+import { existsSync as existsSync34, readFileSync as readFileSync32, readdirSync as readdirSync7 } from "node:fs";
+import { join as join26 } from "node:path";
 function parseDirTime2(name) {
   const m = /^(\d{8})(\d{9})/.exec(String(name ?? ""));
   if (!m) return null;
@@ -18284,11 +18748,11 @@ function readConversationUsage(sessionsRoot, { limit = 300, labelOf = null } = {
   const map = /* @__PURE__ */ new Map();
   let scanned = 0;
   for (const sessionId of picked) {
-    const p = join25(sessionsRoot, sessionId, "results.json");
+    const p = join26(sessionsRoot, sessionId, "results.json");
     if (!existsSync34(p)) continue;
     let raw;
     try {
-      raw = JSON.parse(readFileSync31(p, "utf8"));
+      raw = JSON.parse(readFileSync32(p, "utf8"));
     } catch {
       continue;
     }
@@ -18341,9 +18805,10 @@ var init_conversations_usage = __esm({
 });
 
 // src/panel/server.mjs
-import { closeSync, createReadStream, existsSync as existsSync35, fstatSync, mkdirSync as mkdirSync27, openSync, readFileSync as readFileSync32, readdirSync as readdirSync8, readSync, statSync as statSync10, writeFileSync as writeFileSync25 } from "node:fs";
+import { closeSync, createReadStream, existsSync as existsSync35, fstatSync, mkdirSync as mkdirSync28, openSync, readFileSync as readFileSync33, readdirSync as readdirSync8, readSync, statSync as statSync10, writeFileSync as writeFileSync25 } from "node:fs";
 import { createServer } from "node:http";
-import { dirname as dirname23, extname as extname2, join as join26, resolve as resolve9, sep as sep5 } from "node:path";
+import { randomUUID as randomUUID16 } from "node:crypto";
+import { dirname as dirname24, extname as extname2, join as join27, resolve as resolve10, sep as sep6 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 function checkRequestSource(req) {
   const host = String(req.headers.host ?? "");
@@ -18375,9 +18840,9 @@ function resolveSessionDir(sessionsRoot, id) {
     err.code = "bad-session-id";
     throw err;
   }
-  const root = resolve9(sessionsRoot);
-  const dir = resolve9(root, id);
-  if (dir !== root && !dir.startsWith(root + sep5)) {
+  const root = resolve10(sessionsRoot);
+  const dir = resolve10(root, id);
+  if (dir !== root && !dir.startsWith(root + sep6)) {
     const err = new Error(`\u4F1A\u8BDD\u76EE\u5F55\u8D8A\u754C\uFF1A${id}`);
     err.status = 400;
     err.code = "path-escape";
@@ -18394,7 +18859,7 @@ function resolveSessionDir(sessionsRoot, id) {
 function readJsonSafe3(path, fallback = null) {
   if (!existsSync35(path)) return fallback;
   try {
-    return JSON.parse(readFileSync32(path, "utf8"));
+    return JSON.parse(readFileSync33(path, "utf8"));
   } catch {
     return fallback;
   }
@@ -18450,13 +18915,13 @@ function readFileTailLines(filePath, limit) {
       closeSync(fd);
     }
   } else {
-    text3 = readFileSync32(filePath, "utf8");
+    text3 = readFileSync33(filePath, "utf8");
   }
   const lines = text3.split("\n").filter(Boolean);
   return lines.slice(-limit);
 }
 function readLedgerTail(dir, limit = 80) {
-  const path = join26(dir, "ledger.jsonl");
+  const path = join27(dir, "ledger.jsonl");
   return readFileTailLines(path, limit).map((line) => {
     try {
       return JSON.parse(line);
@@ -18495,10 +18960,10 @@ function summarizeRoomEvents(file) {
   return val;
 }
 function summarizeSession(dir) {
-  const metaPath = join26(dir, "meta.json");
-  const resultsPath = join26(dir, "results.json");
-  const approvalsPath = join26(dir, "approvals.json");
-  const summaryPath = join26(dir, "summary.md");
+  const metaPath = join27(dir, "meta.json");
+  const resultsPath = join27(dir, "results.json");
+  const approvalsPath = join27(dir, "approvals.json");
+  const summaryPath = join27(dir, "summary.md");
   const sig = `${statSig(metaPath)}|${statSig(resultsPath)}|${statSig(approvalsPath)}|${statSig(summaryPath)}`;
   const cached = sessionSummaryCache.get(dir);
   if (cached && cached.sig === sig) {
@@ -18546,10 +19011,10 @@ function describeJob(sessionsRoot, jobs, lock, id) {
     const { dir: _dir, ...rest2 } = rec;
     return { ...rest2, source: "memory" };
   }
-  const meta = readJsonSafe3(join26(dir, "meta.json")) ?? {};
-  const tasks = readJsonSafe3(join26(dir, "tasks.json")) ?? [];
-  const results = readJsonSafe3(join26(dir, "results.json"));
-  const approvals = readJsonSafe3(join26(dir, "approvals.json")) ?? [];
+  const meta = readJsonSafe3(join27(dir, "meta.json")) ?? {};
+  const tasks = readJsonSafe3(join27(dir, "tasks.json")) ?? [];
+  const results = readJsonSafe3(join27(dir, "results.json"));
+  const approvals = readJsonSafe3(join27(dir, "approvals.json")) ?? [];
   const snap = lock.snapshot();
   const lockedHere = Boolean(snap.busy && snap.sessionId === sessionId);
   const settled = Array.isArray(results) && results.length > 0;
@@ -18613,7 +19078,7 @@ function syncProgressFromLedger(agentTasks, sessionId, entry) {
 }
 function listSessions(sessionsRoot) {
   if (!existsSync35(sessionsRoot)) return [];
-  return readdirSync8(sessionsRoot, { withFileTypes: true }).filter((d) => d.isDirectory() && ID_PATTERN3.test(d.name)).map((d) => join26(sessionsRoot, d.name)).map(summarizeSession).sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
+  return readdirSync8(sessionsRoot, { withFileTypes: true }).filter((d) => d.isDirectory() && ID_PATTERN3.test(d.name)).map((d) => join27(sessionsRoot, d.name)).map(summarizeSession).sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
 }
 function listPendingApprovals(sessionsRoot) {
   const out = [];
@@ -18637,9 +19102,9 @@ function resolveRoomDir(sessionsRoot, id) {
     err.code = "bad-room-id";
     throw err;
   }
-  const root = resolve9(join26(sessionsRoot, "rooms"));
-  const dir = resolve9(root, id);
-  if (dir !== root && !dir.startsWith(root + sep5)) {
+  const root = resolve10(join27(sessionsRoot, "rooms"));
+  const dir = resolve10(root, id);
+  if (dir !== root && !dir.startsWith(root + sep6)) {
     const err = new Error(`\u623F\u95F4\u76EE\u5F55\u8D8A\u754C\uFF1A${id}`);
     err.status = 400;
     err.code = "path-escape";
@@ -18651,7 +19116,7 @@ function readJsonlSafe(file) {
   if (!existsSync35(file)) return [];
   let raw = "";
   try {
-    raw = readFileSync32(file, "utf8");
+    raw = readFileSync33(file, "utf8");
   } catch {
     return [];
   }
@@ -18669,14 +19134,14 @@ function readJsonlSafe(file) {
 function roomJsonSafe(file) {
   if (!existsSync35(file)) return null;
   try {
-    return JSON.parse(readFileSync32(file, "utf8"));
+    return JSON.parse(readFileSync33(file, "utf8"));
   } catch {
     return null;
   }
 }
 function readManualPending(sessionsRoot, id) {
   const dir = resolveRoomDir(sessionsRoot, id);
-  const meta = roomJsonSafe(join26(dir, "meta.json"));
+  const meta = roomJsonSafe(join27(dir, "meta.json"));
   if (!meta) {
     const err = new Error(`\u623F\u95F4\u4E0D\u5B58\u5728\u6216\u7F3A\u5C11 meta.json\uFF1A${id}`);
     err.status = 404;
@@ -18684,7 +19149,7 @@ function readManualPending(sessionsRoot, id) {
     throw err;
   }
   if (!MANUAL_FORMAT_IDS.includes(meta.rulesetId)) return { pending: null };
-  const p = roomJsonSafe(join26(dir, "manual", "pending.json"));
+  const p = roomJsonSafe(join27(dir, "manual", "pending.json"));
   if (!p) return { pending: null };
   return {
     pending: {
@@ -18724,7 +19189,7 @@ function submitManualSpeak(sessionsRoot, input = {}) {
     throw err;
   }
   const dir = resolveRoomDir(sessionsRoot, roomId);
-  const meta = roomJsonSafe(join26(dir, "meta.json"));
+  const meta = roomJsonSafe(join27(dir, "meta.json"));
   if (!meta) {
     const err = new Error(`\u623F\u95F4\u4E0D\u5B58\u5728\u6216\u7F3A\u5C11 meta.json\uFF1A${roomId}`);
     err.status = 404;
@@ -18737,7 +19202,7 @@ function submitManualSpeak(sessionsRoot, input = {}) {
     err.code = "manual-not-supported";
     throw err;
   }
-  const pending = roomJsonSafe(join26(dir, "manual", "pending.json"));
+  const pending = roomJsonSafe(join27(dir, "manual", "pending.json"));
   if (!pending) {
     const err = new Error("\u5F53\u524D\u6CA1\u6709\u8F6E\u5230\u672C\u4EBA\u5E2D\u4F4D\uFF0C\u6216 pending \u5DF2\u88AB\u5904\u7406");
     err.status = 409;
@@ -18750,10 +19215,10 @@ function submitManualSpeak(sessionsRoot, input = {}) {
     err.code = "stale-manual-turn";
     throw err;
   }
-  const manualDir = join26(dir, "manual");
-  mkdirSync27(manualDir, { recursive: true });
+  const manualDir = join27(dir, "manual");
+  mkdirSync28(manualDir, { recursive: true });
   try {
-    writeFileSync25(join26(manualDir, "action.json"), `${JSON.stringify({
+    writeFileSync25(join27(manualDir, "action.json"), `${JSON.stringify({
       actionId,
       actorId,
       content,
@@ -18787,7 +19252,7 @@ function publicEvent(e) {
   };
 }
 function listRooms(sessionsRoot) {
-  const root = join26(sessionsRoot, "rooms");
+  const root = join27(sessionsRoot, "rooms");
   if (!existsSync35(root)) return [];
   let entries = [];
   try {
@@ -18799,9 +19264,9 @@ function listRooms(sessionsRoot) {
   for (const ent of entries) {
     if (!ent.isDirectory()) continue;
     if (!ROOM_ID_PATTERN.test(ent.name)) continue;
-    const meta = roomJsonSafe(join26(root, ent.name, "meta.json"));
+    const meta = roomJsonSafe(join27(root, ent.name, "meta.json"));
     if (!meta) continue;
-    const ev = summarizeRoomEvents(join26(root, ent.name, "events.jsonl"));
+    const ev = summarizeRoomEvents(join27(root, ent.name, "events.jsonl"));
     const formMeta = getRoomFormat(meta.rulesetId);
     rooms.push({
       id: ent.name,
@@ -18828,14 +19293,14 @@ function listRooms(sessionsRoot) {
 }
 function readRoom(sessionsRoot, id) {
   const dir = resolveRoomDir(sessionsRoot, id);
-  const meta = roomJsonSafe(join26(dir, "meta.json"));
+  const meta = roomJsonSafe(join27(dir, "meta.json"));
   if (!meta) {
     const err = new Error(`\u623F\u95F4\u4E0D\u5B58\u5728\u6216\u7F3A\u5C11 meta.json\uFF1A${id}`);
     err.status = 404;
     err.code = "room-not-found";
     throw err;
   }
-  const eventsPath = join26(dir, "events.jsonl");
+  const eventsPath = join27(dir, "events.jsonl");
   if (!existsSync35(eventsPath)) {
     const err = new Error(`\u623F\u95F4\u7F3A\u5C11 events.jsonl\uFF1A${id}`);
     err.status = 404;
@@ -18843,7 +19308,7 @@ function readRoom(sessionsRoot, id) {
     throw err;
   }
   const events = readJsonlSafe(eventsPath).map(publicEvent).filter(Boolean);
-  const turns = readJsonlSafe(join26(dir, "turns.jsonl")).map((t) => ({
+  const turns = readJsonlSafe(join27(dir, "turns.jsonl")).map((t) => ({
     at: t.at ?? null,
     round: t.round ?? null,
     phase: t.phase ?? null,
@@ -18925,11 +19390,11 @@ function createPanelServer(opts) {
     return 12 * 6e4;
   };
   const driverKindOf = (id) => controller.drivers.find((d) => d.id === id)?.kind ?? null;
-  const presets = new PresetStore(opts.presetsPath ?? join26(sessionsRoot, ".presets.json"), { log, driverKindOf });
-  const configDir = opts.configDir ?? (opts.presetsPath ? dirname23(opts.presetsPath) : null);
-  const profileStore = new AgentProfileStore(opts.agentsPath ?? (configDir ? join26(configDir, "agents.json") : join26(sessionsRoot, ".agents.json")));
-  const roleManager = new RoleManager(opts.rolesPath ?? (configDir ? join26(configDir, "roles.json") : join26(sessionsRoot, ".roles.json")));
-  const teamManager = new TeamManager(opts.teamsPath ?? (configDir ? join26(configDir, "teams.json") : join26(sessionsRoot, ".teams.json")));
+  const presets = new PresetStore(opts.presetsPath ?? join27(sessionsRoot, ".presets.json"), { log, driverKindOf });
+  const configDir = opts.configDir ?? (opts.presetsPath ? dirname24(opts.presetsPath) : null);
+  const profileStore = new AgentProfileStore(opts.agentsPath ?? (configDir ? join27(configDir, "agents.json") : join27(sessionsRoot, ".agents.json")));
+  const roleManager = new RoleManager(opts.rolesPath ?? (configDir ? join27(configDir, "roles.json") : join27(sessionsRoot, ".roles.json")));
+  const teamManager = new TeamManager(opts.teamsPath ?? (configDir ? join27(configDir, "teams.json") : join27(sessionsRoot, ".teams.json")));
   async function dispatchEngineTask(task, { signal, attemptId, markDelivered, markDeliveryUnknown } = {}) {
     const driver = (controller.drivers ?? []).find((d) => d.id === task.targetMemberId);
     const spec = (driverSpecs ?? []).find((d) => d.id === task.targetMemberId);
@@ -18947,8 +19412,8 @@ function createPanelServer(opts) {
       throw new EngineError(`\u6210\u5458 ${task.targetMemberId} \u79BB\u7EBF\uFF1A${h?.detail ?? "\u63A2\u6D3B\u5931\u8D25"}`, { status: 503, code: "MEMBER_OFFLINE" });
     }
     const sid = task.sessionId && /^[\p{L}\p{N}_-]{1,80}$/u.test(task.sessionId) ? task.sessionId : "_formation_engine";
-    const outputPath = join26(sessionsRoot, sid, "artifacts", `${task.taskId}.md`);
-    mkdirSync27(dirname23(outputPath), { recursive: true });
+    const outputPath = join27(sessionsRoot, sid, "artifacts", `${task.taskId}.md`);
+    mkdirSync28(dirname24(outputPath), { recursive: true });
     const brief = task.context ? `${task.prompt}
 
 \u3010\u4EFB\u52A1\u80CC\u666F\u4E0E\u7EA6\u675F\u3011
@@ -19027,7 +19492,7 @@ ${task.context}` : task.prompt;
       let artifactText = "";
       const artifactPath = poll?.artifactPath ?? outputPath;
       try {
-        artifactText = readFileSync32(artifactPath, "utf8");
+        artifactText = readFileSync33(artifactPath, "utf8");
       } catch {
       }
       const text3 = String(poll?.text ?? poll?.message ?? "").trim();
@@ -19044,7 +19509,7 @@ ${task.context}` : task.prompt;
   }
   let feishuApprovals = null;
   const taskEngine = new TaskEngine({
-    path: opts.enginePath ?? join26(sessionsRoot, ".formation", "tasks.json"),
+    path: opts.enginePath ?? join27(sessionsRoot, ".formation", "tasks.json"),
     dispatcher: dispatchEngineTask,
     defaultTimeoutMs: opts.engineTimeoutMs ?? 3e5,
     maxHelpDepth: opts.maxHelpDepth,
@@ -19093,6 +19558,138 @@ ${task.context}` : task.prompt;
     }
   });
   const driverSpecs = Array.isArray(opts.driverSpecs) ? opts.driverSpecs : controller.drivers.map((d) => ({ id: d.id, kind: d.kind, cost: d.cost, capabilities: d.capabilities ?? {}, enabled: true }));
+  const batchResourceLocks = new ResourceLockManager({ events: controller.events });
+  const askBatches = /* @__PURE__ */ new Map();
+  const batchSubtaskIndex = /* @__PURE__ */ new Map();
+  const batchSubtaskMeta = /* @__PURE__ */ new Map();
+  const batchIdemIndex = /* @__PURE__ */ new Map();
+  async function dispatchBatchSubtask(task, { signal } = {}) {
+    const driver = (controller.drivers ?? []).find((d) => d.id === task.targetMemberId);
+    const spec = (driverSpecs ?? []).find((d) => d.id === task.targetMemberId);
+    if (!driver) {
+      const why = spec?.enabled === false ? "\u914D\u7F6E\u4E2D\u5DF2\u7981\u7528" : "\u672A\u521B\u5EFA\u5BF9\u5E94\u9A71\u52A8\u5668\uFF08\u6210\u5458\u672A\u63A5\u5165\u6216\u4E0D\u53EF\u7528\uFF09";
+      throw new EngineError(`\u6210\u5458 ${task.targetMemberId} \u5F53\u524D\u4E0D\u53EF\u7528\uFF1A${why}`, { status: 503, code: "MEMBER_OFFLINE" });
+    }
+    const card = controller.agentDirectory?.get?.(driver.id) ?? null;
+    const resourceKey = resolveResourceKey(driver, { spec, card });
+    const meta = batchSubtaskMeta.get(task.taskId) ?? {};
+    const res = await invokeAgent(
+      driver,
+      {
+        agentId: driver.id,
+        taskId: task.taskId,
+        prompt: task.prompt,
+        title: task.title,
+        context: task.context,
+        outputPath: meta.outputPath ?? null,
+        timeoutMs: task.timeoutMs,
+        signal
+      },
+      {
+        sessionsRoot,
+        sessionId: task.sessionId,
+        resourceKey,
+        locks: batchResourceLocks,
+        lockWaitMs: Math.min(Number(task.timeoutMs) || 6e4, 12e4),
+        pollIntervalMs: 40,
+        events: controller.events
+      }
+    );
+    if (res.status === "succeeded") {
+      return {
+        output: res.text,
+        artifacts: res.artifacts,
+        meta: { driverId: driver.id, resourceKey, outputPath: res.outputPath, elapsedMs: res.elapsedMs }
+      };
+    }
+    if (res.status === "timeout") {
+      throw new EngineError(res.error?.message || "\u4EFB\u52A1\u8D85\u65F6", { status: 408, code: "TASK_TIMEOUT" });
+    }
+    if (res.status === "unknown") {
+      throw new EngineError(res.error?.message || "\u4EFB\u52A1\u8D85\u65F6\u4E14\u672A\u786E\u8BA4\u505C\u6B62", { status: 504, code: "DELIVERY_UNKNOWN" });
+    }
+    throw new EngineError(res.error?.message || "\u6210\u5458\u6267\u884C\u5931\u8D25", { status: 502, code: res.error?.code || "MEMBER_FAILED" });
+  }
+  const batchTaskEngine = new TaskEngine({
+    path: opts.batchEnginePath ?? join27(sessionsRoot, ".formation", "ask-agents-tasks.json"),
+    dispatcher: dispatchBatchSubtask,
+    concurrency: Math.max(2, Number(opts.batchConcurrency) || 8),
+    defaultTimeoutMs: opts.engineTimeoutMs ?? 3e5,
+    pollIntervalMs: 25,
+    onEvent: (ev) => {
+      try {
+        controller.events?.emit?.({ type: "ask_agents.task", ...ev });
+      } catch {
+      }
+    }
+  });
+  function mapBatchSubtaskStatus(rawStatus) {
+    if (rawStatus === ENGINE_STATUS.QUEUED || rawStatus === ENGINE_STATUS.WAITING_APPROVAL) return "pending";
+    if (rawStatus === ENGINE_STATUS.RUNNING) return "running";
+    if (rawStatus === ENGINE_STATUS.SUCCEEDED) return "succeeded";
+    if (rawStatus === ENGINE_STATUS.TIMEOUT) return "timeout";
+    return "failed";
+  }
+  function buildBatchStatusPayload(batch, { offset = 0, limit = 4e3 } = {}) {
+    const counts = { pending: 0, running: 0, succeeded: 0, failed: 0, timeout: 0 };
+    const subtasks = batch.subtasks.map((item) => {
+      const live = batchTaskEngine.get(item.subtaskId);
+      const status2 = live ? mapBatchSubtaskStatus(live.status) : "failed";
+      counts[status2] = (counts[status2] ?? 0) + 1;
+      let res = null;
+      if (live) {
+        try {
+          res = batchTaskEngine.getResult(item.subtaskId, { offset, limit });
+        } catch {
+          res = null;
+        }
+      }
+      const startedMs = live?.startedAt ? Date.parse(live.startedAt) : NaN;
+      const finishedMs = live?.finishedAt ? Date.parse(live.finishedAt) : NaN;
+      const elapsedMs = res?.meta?.elapsedMs ?? (Number.isFinite(startedMs) && Number.isFinite(finishedMs) ? Math.max(0, finishedMs - startedMs) : null);
+      return {
+        subtaskId: item.subtaskId,
+        agentId: item.agentId,
+        depth: item.depth,
+        resourceKey: res?.meta?.resourceKey ?? item.resourceKey ?? null,
+        status: status2,
+        outputPath: res?.meta?.outputPath ?? item.outputPath ?? null,
+        output: res?.output ?? null,
+        summary: res?.summary ?? null,
+        artifacts: res?.artifacts ?? [],
+        error: live?.error ?? null,
+        startedAt: live?.startedAt ?? null,
+        finishedAt: live?.finishedAt ?? null,
+        elapsedMs
+      };
+    });
+    const done = counts.pending === 0 && counts.running === 0;
+    let status = "pending";
+    if (!done) {
+      status = counts.running > 0 || counts.succeeded + counts.failed + counts.timeout > 0 ? "running" : "pending";
+    } else if (counts.succeeded === subtasks.length) {
+      status = "succeeded";
+    } else if (counts.succeeded > 0) {
+      status = "partial";
+    } else if (counts.timeout === subtasks.length) {
+      status = "timeout";
+    } else {
+      status = "failed";
+    }
+    return {
+      ok: true,
+      taskId: batch.taskId,
+      status,
+      done,
+      depth: batch.depth,
+      childDepth: batch.childDepth,
+      requesterId: batch.requesterId,
+      sessionId: batch.sessionId,
+      createdAt: batch.createdAt,
+      counts,
+      subtasks
+    };
+  }
   feishuApprovals = new FeishuApprovalBridge({
     engine: taskEngine,
     channels: opts.notifyChannels ?? [],
@@ -19102,18 +19699,18 @@ ${task.context}` : task.prompt;
   feishuApprovals.start();
   const lastConnectedAt = /* @__PURE__ */ new Map();
   const hub = new SseHub({ pingMs: opts.ssePingMs ?? 15e3, log });
-  const lock = new GuiLock(join26(sessionsRoot, ".gui-lock.json"), {
+  const lock = new GuiLock(join27(sessionsRoot, ".gui-lock.json"), {
     log,
     onChange: (snap) => hub.broadcast("job.phase", { sessionId: snap.sessionId ?? null, phase: snap.busy ? "lock" : "unlock", lock: snap })
   });
   lock.init();
   const jobs = new JobRegistry(hub, { log });
   hub.start();
-  const agentTasks = new AgentTaskStore(opts.agentTasksPath ?? join26(sessionsRoot, ".agent-tasks.json"), {
+  const agentTasks = new AgentTaskStore(opts.agentTasksPath ?? join27(sessionsRoot, ".agent-tasks.json"), {
     log,
     onChange: (run) => hub.broadcast("agentTasks.updated", { runId: run.id, progress: run.progress })
   });
-  const memberBindings = new MemberBindingStore(opts.memberBindingsPath ?? join26(sessionsRoot, ".member-bindings.json"), { log });
+  const memberBindings = new MemberBindingStore(opts.memberBindingsPath ?? join27(sessionsRoot, ".member-bindings.json"), { log });
   const onControllerEvent = (evt) => {
     forwardEvent(evt, { controller, jobs, hub, lock, log });
     if (evt?.type === "ledger.append" && typeof evt.sessionId === "string") {
@@ -19160,18 +19757,18 @@ ${task.context}` : task.prompt;
     pickPreview: (task, driverId) => controller.previewRoute(task, ["mock"], driverId)?.picked?.driver?.id ?? null,
     readSession: (sessionId) => {
       const dir = resolveSessionDir(sessionsRoot, sessionId);
-      if (!existsSync35(join26(dir, "tasks.json"))) return null;
-      const file = join26(dir, "auto-review.json");
+      if (!existsSync35(join27(dir, "tasks.json"))) return null;
+      const file = join27(dir, "auto-review.json");
       let config = null;
       try {
-        config = JSON.parse(readFileSync32(file, "utf8"));
+        config = JSON.parse(readFileSync33(file, "utf8"));
       } catch {
       }
       return {
         dir,
-        objective: (readJsonSafe3(join26(dir, "meta.json")) ?? {}).objective ?? "",
-        tasks: readJsonSafe3(join26(dir, "tasks.json")) ?? [],
-        results: readJsonSafe3(join26(dir, "results.json")) ?? [],
+        objective: (readJsonSafe3(join27(dir, "meta.json")) ?? {}).objective ?? "",
+        tasks: readJsonSafe3(join27(dir, "tasks.json")) ?? [],
+        results: readJsonSafe3(join27(dir, "results.json")) ?? [],
         activity: readActivity(dir),
         autoReview: config
       };
@@ -19274,7 +19871,7 @@ ${task.context}` : task.prompt;
     }
     const seed = Number.isInteger(input?.seed) ? input.seed >>> 0 : Date.now() % 1000000007;
     const roomId = makeRoomId({ ruleset: form.id, seed, now: Date.now() });
-    const store = new RoomStore(join26(sessionsRoot, "rooms"));
+    const store = new RoomStore(join27(sessionsRoot, "rooms"));
     let tick = Date.now();
     const clock = () => {
       tick += 1e3;
@@ -19317,6 +19914,7 @@ ${task.context}` : task.prompt;
       ruleset,
       agents: /* @__PURE__ */ new Map(),
       clock,
+      eventBus: controller.events,
       random: seededRandom(seed),
       roomId,
       // 单轮墙钟上限：请求层已经各自带 abort，这里是最后一道「房间必须往下走」的保险
@@ -19376,28 +19974,25 @@ ${task.context}` : task.prompt;
       let agent;
       if (isManualDriver(p.driverId)) {
         agent = new ManualAgent({ id: p.id, roomDir, ledger, now: clock });
-      } else if (isQuick) {
-        const conversationRef = conversationId ? { driverId: p.driverId, accountKey: accountKey || p.driverId, conversationId } : null;
-        agent = new QuickAgent({
-          id: p.id,
-          driverId: p.driverId,
-          driver,
-          ruleset,
-          ledger,
-          now: clock,
-          conversationRef,
-          captureTimeoutMs: 9e4
-        });
       } else {
-        agent = new WorkbenchTaskAgent({
+        const spec = (driverSpecs ?? []).find((d) => d.id === p.driverId) ?? null;
+        const card = controller.agentDirectory?.get?.(p.driverId) ?? null;
+        const resourceKey = resolveResourceKey(driver, { spec, card });
+        const conversationRef = conversationId ? { driverId: p.driverId, accountKey: accountKey || p.driverId, conversationId } : null;
+        agent = new InvokeRoomAgent({
           id: p.id,
+          driver,
           driverId: p.driverId,
-          client,
           ruleset,
+          sessionsRoot,
+          locks: batchResourceLocks,
+          resourceKey,
+          eventBus: controller.events,
+          mode: isQuick ? "inline" : "task",
+          conversationRef,
           ledger,
           now: clock,
-          conversationId,
-          accountKey
+          timeoutMs: isQuick ? 9e4 : readStepTimeoutMs()
         });
       }
       runner.agents.set(p.id, agent);
@@ -19484,15 +20079,15 @@ ${task.context}` : task.prompt;
       return null;
     }
   }
-  const workspaceRoot = opts.workspaceRoot ?? resolve9(HERE, "..", "..");
+  const workspaceRoot = opts.workspaceRoot ?? resolve10(HERE, "..", "..");
   const workflowManager = new WorkflowManager({
-    path: opts.workflowsPath ?? join26(sessionsRoot, ".formation", "workflows.json"),
+    path: opts.workflowsPath ?? join27(sessionsRoot, ".formation", "workflows.json"),
     engine: taskEngine,
     workspaceRoot,
     permissionSnapshotProvider: (memberId, meta = {}) => buildTaskPermissionSnapshotSync(memberId, { targetRoleId: meta.roleId ?? null, sessionId: meta.sessionId ?? null })
   });
-  const v23ConfigPath = opts.v23ConfigPath ?? (configDir ? join26(configDir, "v23.json") : join26(sessionsRoot, ".formation", "v23.json"));
-  const dynamicDir = opts.dynamicDir ?? join26(sessionsRoot, ".formation", "dynamic");
+  const v23ConfigPath = opts.v23ConfigPath ?? (configDir ? join27(configDir, "v23.json") : join27(sessionsRoot, ".formation", "v23.json"));
+  const dynamicDir = opts.dynamicDir ?? join27(sessionsRoot, ".formation", "dynamic");
   const DEFAULT_V23_CONFIG = {
     enabled: false,
     invitationPolicy: { autoAccept: false, autoAcceptRiskLevels: ["low"], forbiddenRiskLevels: [] },
@@ -19504,7 +20099,7 @@ ${task.context}` : task.prompt;
   const RISK_LEVELS = ["low", "medium", "high"];
   function readV23Raw() {
     try {
-      if (existsSync35(v23ConfigPath)) return JSON.parse(readFileSync32(v23ConfigPath, "utf8")) ?? {};
+      if (existsSync35(v23ConfigPath)) return JSON.parse(readFileSync33(v23ConfigPath, "utf8")) ?? {};
     } catch {
     }
     return {};
@@ -19694,7 +20289,25 @@ ${task.context}` : task.prompt;
       rec.runner.state = result.state;
       rec.runner.seq = result.nextSeq;
       if (rec.runner.store) rec.runner.store.append(roomId, result.events);
-      for (const e of result.events) rec.runner.onEvent(e);
+      for (const e of result.events) {
+        try {
+          rec.runner.onEvent(e);
+        } catch {
+        }
+        try {
+          controller.events?.emit?.({
+            type: `room.${e.type}`,
+            roomId,
+            round: e.round ?? 0,
+            seq: e.seq,
+            phase: e.phase ?? null,
+            actorId: e.actorId ?? null,
+            at: e.at,
+            payload: e.payload
+          });
+        } catch {
+        }
+      }
       return sendJson2(res, 200, { ok: true, roomId, chair, seq: rec.runner.seq });
     }
     if (req.method === "POST" && pathname === "/api/room/speak") {
@@ -20039,6 +20652,183 @@ ${task.context}` : task.prompt;
       }
       return sendJson2(res, 200, { ok: true, deduplicated: r.deduplicated, task: r.task });
     }
+    if (req.method === "POST" && pathname === "/api/formation/engine/ask-batch") {
+      const body = await readBody(req);
+      const rawDepth = body.depth === void 0 || body.depth === null ? 0 : Number(body.depth);
+      if (!Number.isFinite(rawDepth) || rawDepth < 0) {
+        return sendJson2(res, 400, { ok: false, code: "BAD_DEPTH", error: "depth \u5FC5\u987B\u662F\u975E\u8D1F\u6574\u6570", field: "depth" });
+      }
+      let derivedParentDepth = 0;
+      const parentTaskId = body.parentTaskId ? String(body.parentTaskId).trim() : null;
+      if (parentTaskId) {
+        const subRef = batchSubtaskIndex.get(parentTaskId);
+        if (subRef) derivedParentDepth = Math.max(derivedParentDepth, Number(subRef.depth) || 1);
+        else if (askBatches.has(parentTaskId)) derivedParentDepth = Math.max(derivedParentDepth, 1);
+        else {
+          const prevTask = batchTaskEngine.get(parentTaskId) ?? taskEngine.get(parentTaskId);
+          if (prevTask) derivedParentDepth = Math.max(derivedParentDepth, (Number(prevTask.helpDepth) || 0) + 1);
+        }
+      }
+      const effectiveDepth = Math.max(Math.floor(rawDepth), derivedParentDepth);
+      if (effectiveDepth >= 1) {
+        return sendJson2(res, 409, {
+          ok: false,
+          code: "HELP_DEPTH_EXCEEDED",
+          depth: effectiveDepth,
+          error: `\u6C42\u52A9\u6DF1\u5EA6\u8D85\u9650\uFF08depth=${effectiveDepth}\uFF09\uFF1A\u4EC5\u5141\u8BB8 depth=0 \u53D1\u8D77\u5E76\u53D1\u6C42\u52A9\uFF08\u5B50\u4EFB\u52A1\u643A\u5E26 depth=1\uFF09\uFF0C\u7981\u6B62\u5728 depth>=1 \u65F6\u518D\u6B21\u8C03\u7528 ask_agents`
+        });
+      }
+      const idemKey = body.idempotencyKey ? String(body.idempotencyKey).trim() : null;
+      if (idemKey && batchIdemIndex.has(idemKey)) {
+        const existingBatch = askBatches.get(batchIdemIndex.get(idemKey));
+        if (existingBatch) {
+          return sendJson2(res, 200, { ...buildBatchStatusPayload(existingBatch), deduplicated: true });
+        }
+      }
+      if (!Array.isArray(body.tasks) || body.tasks.length === 0) {
+        return sendJson2(res, 400, { ok: false, code: "MISSING_TASKS", error: "tasks \u5FC5\u987B\u662F\u975E\u7A7A\u6570\u7EC4", field: "tasks" });
+      }
+      const sessionId = body.sessionId ? String(body.sessionId).trim().slice(0, 80) : null;
+      const requesterId = body.requesterId ? String(body.requesterId).trim().slice(0, 120) : "caller";
+      const normalized = [];
+      for (let i = 0; i < body.tasks.length; i += 1) {
+        const item = body.tasks[i];
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          return sendJson2(res, 400, { ok: false, code: "BAD_TASK_ITEM", error: `tasks[${i}] \u5FC5\u987B\u662F\u5BF9\u8C61`, field: "tasks" });
+        }
+        const agentId = String(item.agentId ?? item.targetMemberId ?? "").trim();
+        const prompt = String(item.prompt ?? item.brief ?? "").trim();
+        if (!agentId) return sendJson2(res, 400, { ok: false, code: "MISSING_AGENT_ID", error: `tasks[${i}] \u7F3A\u5C11 agentId`, field: "tasks" });
+        if (!prompt) return sendJson2(res, 400, { ok: false, code: "MISSING_PROMPT", error: `tasks[${i}] \u7F3A\u5C11 prompt`, field: "tasks" });
+        const driver = (controller.drivers ?? []).find((d) => d.id === agentId);
+        const spec = (driverSpecs ?? []).find((d) => d.id === agentId);
+        const card = controller.agentDirectory?.get?.(agentId) ?? null;
+        const resourceKey = driver || spec || card ? resolveResourceKey(driver, { spec, card }) : null;
+        normalized.push({
+          agentId,
+          prompt,
+          resourceKey,
+          title: item.title ? String(item.title).trim().slice(0, 200) : prompt.slice(0, 60),
+          context: item.context != null ? String(item.context) : void 0,
+          timeoutMs: Number(item.timeoutMs) > 0 ? Number(item.timeoutMs) : void 0,
+          rawOutputPath: item.outputPath != null ? String(item.outputPath).trim() : null
+        });
+      }
+      const batchId = `batch-${Date.now().toString(36)}-${randomUUID16().slice(0, 6)}`;
+      const createdAt = (/* @__PURE__ */ new Date()).toISOString();
+      const planned = [];
+      for (let i = 0; i < normalized.length; i += 1) {
+        const item = normalized[i];
+        let outputPath;
+        try {
+          outputPath = resolveAutoOutputPath({
+            sessionsRoot,
+            sessionId: sessionId || batchId,
+            taskId: `${batchId}-s${i + 1}-${item.agentId}`,
+            outputPath: item.rawOutputPath
+          });
+        } catch (err) {
+          return sendJson2(res, 400, { ok: false, code: "BAD_OUTPUT_PATH", error: err.message, field: "outputPath" });
+        }
+        planned.push({ ...item, outputPath });
+      }
+      const subtasks = [];
+      for (let i = 0; i < planned.length; i += 1) {
+        const item = planned[i];
+        const r = batchTaskEngine.ask({
+          idempotencyKey: `${batchId}:${i}:${item.agentId}`,
+          requesterId,
+          sessionId: sessionId || batchId,
+          targetMemberId: item.agentId,
+          title: item.title,
+          prompt: item.prompt,
+          context: item.context,
+          timeoutMs: item.timeoutMs,
+          maxAttempts: 1
+        });
+        batchSubtaskMeta.set(r.task.taskId, { outputPath: item.outputPath });
+        batchSubtaskIndex.set(r.task.taskId, { batchId, depth: 1, agentId: item.agentId });
+        subtasks.push({
+          subtaskId: r.task.taskId,
+          agentId: item.agentId,
+          depth: 1,
+          resourceKey: item.resourceKey ?? null,
+          outputPath: item.outputPath,
+          status: mapBatchSubtaskStatus(r.task.status)
+        });
+      }
+      const batch = {
+        taskId: batchId,
+        depth: 0,
+        childDepth: 1,
+        requesterId,
+        sessionId: sessionId || batchId,
+        createdAt,
+        subtasks
+      };
+      askBatches.set(batchId, batch);
+      if (idemKey) batchIdemIndex.set(idemKey, batchId);
+      log({ at: createdAt, action: "engine-ask-batch", taskId: batchId, count: subtasks.length, requesterId });
+      return sendJson2(res, 200, {
+        ok: true,
+        deduplicated: false,
+        taskId: batchId,
+        status: subtasks.some((s) => s.status === "running") ? "running" : "pending",
+        done: false,
+        depth: 0,
+        childDepth: 1,
+        requesterId,
+        sessionId: batch.sessionId,
+        createdAt,
+        subtasks
+      });
+    }
+    if (req.method === "GET" && pathname === "/api/formation/engine/batch-status") {
+      const id = String(q.get("id") ?? q.get("taskId") ?? "").trim();
+      if (!id) return sendJson2(res, 400, { ok: false, code: "MISSING_TASK_ID", error: "taskId \u5FC5\u586B", field: "id" });
+      const batch = askBatches.get(id);
+      if (!batch) return sendJson2(res, 404, { ok: false, code: "BATCH_NOT_FOUND", error: `\u5E76\u53D1\u6279\u6B21\u4E0D\u5B58\u5728\uFF1A${id}`, field: "id" });
+      return sendJson2(res, 200, buildBatchStatusPayload(batch, { offset: q.get("offset") ?? 0, limit: q.get("limit") ?? 4e3 }));
+    }
+    if (req.method === "GET" && pathname === "/api/formation/engine/locks") {
+      return sendJson2(res, 200, {
+        ok: true,
+        locks: batchResourceLocks.snapshot(),
+        audit: batchResourceLocks.audit.slice(-50)
+      });
+    }
+    if (req.method === "POST" && pathname === "/api/formation/engine/locks/reset") {
+      const body = await readBody(req);
+      const resourceKey = String(body.resourceKey ?? "").trim();
+      if (!resourceKey) return sendJson2(res, 400, { ok: false, code: "MISSING_RESOURCE_KEY", error: "resourceKey \u5FC5\u586B", field: "resourceKey" });
+      const mode = String(body.mode ?? "manual").trim().toLowerCase();
+      if (mode === "manual") {
+        const reason = body.reason ? String(body.reason).trim().slice(0, 200) : "manual-reset";
+        const r = batchResourceLocks.forceReset(resourceKey, { by: "local-operator", reason });
+        log({ at: (/* @__PURE__ */ new Date()).toISOString(), action: "engine-lock-reset", resourceKey, mode: "manual", reason });
+        return sendJson2(res, 200, { ok: true, mode: "manual", ...r });
+      }
+      if (mode === "probe") {
+        const cur = batchResourceLocks.get(resourceKey);
+        const targetId = String(body.agentId ?? cur.driverId ?? "").trim();
+        const driver = targetId ? (controller.drivers ?? []).find((d) => d.id === targetId) : null;
+        if (!driver) {
+          return sendJson2(res, 404, { ok: false, code: "DRIVER_NOT_FOUND", error: `\u627E\u4E0D\u5230\u7528\u4E8E\u63A2\u6D3B\u6062\u590D\u7684\u6210\u5458\uFF1A${targetId || "(\u672A\u6307\u5B9A)"}`, field: "agentId" });
+        }
+        const r = await batchResourceLocks.recoverByHealthProbe(
+          resourceKey,
+          async () => {
+            const h = await driver.health();
+            const idle = h?.ok === true && h?.meta?.working !== true;
+            return { idle, detail: h?.detail ?? (idle ? "health ok" : "not idle") };
+          },
+          { by: `health-probe:${driver.id}` }
+        );
+        log({ at: (/* @__PURE__ */ new Date()).toISOString(), action: "engine-lock-reset", resourceKey, mode: "probe", agentId: driver.id, recovered: r.recovered });
+        return sendJson2(res, r.ok ? 200 : 409, { ok: r.ok, mode: "probe", ...r });
+      }
+      return sendJson2(res, 400, { ok: false, code: "BAD_RESET_MODE", error: "mode \u53EA\u80FD\u662F manual \u6216 probe", field: "mode" });
+    }
     if (req.method === "GET" && pathname === "/api/formation/engine/tasks") {
       return sendJson2(res, 200, { ok: true, tasks: taskEngine.list({ status: q.get("status") || void 0, sessionId: q.get("sessionId") || void 0, memberId: q.get("memberId") || void 0, limit: q.get("limit") || void 0 }) });
     }
@@ -20123,9 +20913,9 @@ ${task.context}` : task.prompt;
       let acceptance = null;
       if (body.isolate === true) {
         const sourceRoot = String(body.sourceRoot || workspaceRoot);
-        const snap = createAcceptanceSnapshot({ sourceRoot, acceptanceRoot: join26(sessionsRoot, ".formation", "acceptance"), runId: body.runId });
+        const snap = createAcceptanceSnapshot({ sourceRoot, acceptanceRoot: join27(sessionsRoot, ".formation", "acceptance"), runId: body.runId });
         checkWorkspace = snap.workspaceRoot;
-        checkCwd = body.cwd ? resolve9(snap.workspaceRoot, String(body.cwd)) : snap.workspaceRoot;
+        checkCwd = body.cwd ? resolve10(snap.workspaceRoot, String(body.cwd)) : snap.workspaceRoot;
         acceptance = { runId: snap.runId, snapshotRoot: snap.snapshotRoot, workspaceRoot: snap.workspaceRoot, manifestPath: snap.manifestPath, sourceRoot: snap.manifest.sourceRoot, fileCount: snap.manifest.fileCount, totalBytes: snap.manifest.totalBytes, note: snap.manifest.note };
         log({ at: (/* @__PURE__ */ new Date()).toISOString(), action: "machine-check-isolated", runId: snap.runId, sourceRoot: snap.manifest.sourceRoot, fileCount: snap.manifest.fileCount, totalBytes: snap.manifest.totalBytes });
       }
@@ -20157,12 +20947,12 @@ ${task.context}` : task.prompt;
       await workflowManager.tick().catch(() => {
       });
       const report = buildAcceptanceReport({ workflows: workflowManager.list({ limit: 200 }), tasks: taskEngine.list({ limit: 200 }), teams: teamManager.list() });
-      const reportPath = join26(sessionsRoot, ".formation", "acceptance-report.md");
+      const reportPath = join27(sessionsRoot, ".formation", "acceptance-report.md");
       let reportSaved = false;
       let saveError = null;
       try {
         const { mkdirSync: _mk, writeFileSync: _wf } = await import("node:fs");
-        _mk(join26(sessionsRoot, ".formation"), { recursive: true });
+        _mk(join27(sessionsRoot, ".formation"), { recursive: true });
         _wf(reportPath, report, "utf8");
         reportSaved = true;
       } catch (e) {
@@ -20210,7 +21000,7 @@ ${task.context}` : task.prompt;
         ...patch.maxAutoRequestsPerTask !== void 0 ? { maxAutoRequestsPerTask: patch.maxAutoRequestsPerTask } : {}
       };
       try {
-        mkdirSync27(dirname23(v23ConfigPath), { recursive: true });
+        mkdirSync28(dirname24(v23ConfigPath), { recursive: true });
         writeFileSync25(v23ConfigPath, JSON.stringify(next, null, 2), "utf8");
       } catch (e) {
         const err = new Error(`\u4FDD\u5B58 V2.3 \u8BBE\u7F6E\u5931\u8D25\uFF1A${e?.message ?? e}`);
@@ -20315,7 +21105,7 @@ ${task.context}` : task.prompt;
     }
     if (req.method === "GET" && pathname === "/api/formation/dynamic/audit") {
       getDynamicCollab();
-      const auditFile = join26(dynamicDir, "audit.jsonl");
+      const auditFile = join27(dynamicDir, "audit.jsonl");
       const limit = Math.max(1, Math.min(300, Number(q.get("limit")) || 100));
       const lines = readFileTailLines(auditFile, limit);
       const events = [];
@@ -20542,24 +21332,24 @@ ${task.context}` : task.prompt;
     }
     if (req.method === "GET" && pathname === "/api/session") {
       const dir = resolveSessionDir(sessionsRoot, q.get("id"));
-      const meta = readJsonSafe3(join26(dir, "meta.json")) ?? {};
+      const meta = readJsonSafe3(join27(dir, "meta.json")) ?? {};
       const store = new ApprovalStore(dir);
       const approvals = store.list();
-      const tasks = readJsonSafe3(join26(dir, "tasks.json")) ?? [];
+      const tasks = readJsonSafe3(join27(dir, "tasks.json")) ?? [];
       return sendJson2(res, 200, {
         ...summarizeSession(dir),
         meta,
         tasks,
         // 依赖边由 tasks.json 现算，不另存文件：老会话没有 dependsOn 就是空数组
         dependencies: tasks.flatMap((t) => (Array.isArray(t.dependsOn) ? t.dependsOn : []).map((from) => ({ from, to: t.taskId }))),
-        results: readJsonSafe3(join26(dir, "results.json")) ?? [],
+        results: readJsonSafe3(join27(dir, "results.json")) ?? [],
         approvals,
         pending: approvals.filter((a) => a.status === APPROVAL_STATUS.PENDING),
         ledger: readLedgerTail(dir, Number(q.get("tail") ?? 80)),
-        summary: readTextSafe(join26(dir, "summary.md")),
-        plan: readTextSafe(join26(dir, "plan.md")),
+        summary: readTextSafe(join27(dir, "summary.md")),
+        plan: readTextSafe(join27(dir, "plan.md")),
         activity: readActivity(dir),
-        autoReview: readJsonSafe3(join26(dir, "auto-review.json"))
+        autoReview: readJsonSafe3(join27(dir, "auto-review.json"))
       });
     }
     if (req.method === "POST" && pathname === "/api/session/notes") {
@@ -20570,7 +21360,7 @@ ${task.context}` : task.prompt;
       const dir = resolveSessionDir(sessionsRoot, body.sessionId);
       const taskId = typeof body.taskId === "string" ? body.taskId.slice(0, 80) : null;
       if (taskId) {
-        const tasks = readJsonSafe3(join26(dir, "tasks.json")) ?? [];
+        const tasks = readJsonSafe3(join27(dir, "tasks.json")) ?? [];
         if (!tasks.some((t) => t.taskId === taskId)) return sendJson2(res, 404, { error: `\u4F1A\u8BDD\u91CC\u6CA1\u6709\u4EFB\u52A1 ${taskId}`, field: "taskId" });
       }
       const note = appendActivity(dir, {
@@ -20590,7 +21380,7 @@ ${task.context}` : task.prompt;
     if (req.method === "GET" && pathname === "/api/route") {
       const dir = resolveSessionDir(sessionsRoot, q.get("id"));
       const taskId = q.get("taskId");
-      const tasks = readJsonSafe3(join26(dir, "tasks.json")) ?? [];
+      const tasks = readJsonSafe3(join27(dir, "tasks.json")) ?? [];
       const raw = tasks.find((t) => t.taskId === taskId);
       if (!raw) return sendJson2(res, 404, { error: `\u4F1A\u8BDD\u91CC\u6CA1\u6709\u4EFB\u52A1 ${taskId}` });
       const task = normalizeTask(raw, { workspaceRoot: dir, strictAbsolute: true });
@@ -20618,7 +21408,7 @@ ${task.context}` : task.prompt;
       if (!taskIds.length) return sendJson2(res, 400, { error: "\u9700\u8981\u81F3\u5C11\u4E00\u4E2A taskId" });
       if (body.resume === false) {
         const store = new ApprovalStore(dir);
-        const tasks = readJsonSafe3(join26(dir, "tasks.json")) ?? [];
+        const tasks = readJsonSafe3(join27(dir, "tasks.json")) ?? [];
         const applied = [];
         for (const taskId of taskIds) {
           const task = tasks.find((t) => t.taskId === taskId);
@@ -20652,7 +21442,7 @@ ${task.context}` : task.prompt;
       const resumeSessionId = dir.split(/[\\/]/).pop();
       try {
         jobs.start({ sessionId: resumeSessionId, dir, taskCount: taskIds.length, taskIds, gui: null, driverId: null });
-        const sessionTasks = readJsonSafe3(join26(dir, "tasks.json")) ?? [];
+        const sessionTasks = readJsonSafe3(join27(dir, "tasks.json")) ?? [];
         const hasPreference = sessionTasks.some((t) => t?.role || t?.preferredDriverId);
         const resumeHooks = activityHooks();
         const result = await withLock(dir, () => controller.resume({
@@ -20735,9 +21525,9 @@ ${task.context}` : task.prompt;
     if (!/^[\w.-]+$/.test(name)) {
       return sendJson2(res, 400, { error: "\u975E\u6CD5\u8DEF\u5F84" });
     }
-    const file = join26(HERE, name);
+    const file = join27(HERE, name);
     const type = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" }[extname2(name)] ?? "application/octet-stream";
-    if (!file.startsWith(resolve9(HERE)) || !existsSync35(file) || !statSync10(file).isFile()) {
+    if (!file.startsWith(resolve10(HERE)) || !existsSync35(file) || !statSync10(file).isFile()) {
       const emb = embeddedAsset(`panel/${name}`);
       if (emb == null) return sendJson2(res, 404, { error: `\u672A\u627E\u5230 ${name}` });
       res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
@@ -20785,6 +21575,14 @@ ${task.context}` : task.prompt;
           feishuApprovals?.close();
         } catch {
         }
+        try {
+          taskEngine?.close();
+        } catch {
+        }
+        try {
+          batchTaskEngine?.close();
+        } catch {
+        }
         hub.close();
         lock.releaseProcess();
         server.close(() => ok());
@@ -20795,7 +21593,7 @@ ${task.context}` : task.prompt;
 function readTextSafe(path) {
   if (!existsSync35(path)) return "";
   try {
-    return readFileSync32(path, "utf8");
+    return readFileSync33(path, "utf8");
   } catch {
     return "";
   }
@@ -20817,6 +21615,8 @@ var init_server = __esm({
     init_acceptance_sandbox();
     init_stage6();
     init_MemberDriver();
+    init_invoke();
+    init_driverMeta();
     init_task();
     init_approvals();
     init_task();
@@ -20867,6 +21667,10 @@ var init_server = __esm({
       { method: "POST", path: "/api/formation/snapshots", body: ["sessionId", "teamId", "team", "label", "reason"], desc: "\u4ECE\u6A21\u677F\u6216\u7ED9\u5B9A\u7F16\u961F\u521B\u5EFA\u5355\u6B21\u4EFB\u52A1\u5FEB\u7167\uFF08\u4E25\u683C\u6821\u9A8C\uFF0C\u5931\u8D25 422\uFF09\uFF0C\u56FA\u5316\u5230 sessions/{sessionId}/formation.json\uFF1B\u518D\u6B21\u521B\u5EFA\u751F\u6210\u65B0 revision \u5E76\u7559\u75D5 history" },
       { method: "GET", path: "/api/formation/engine/roster", query: ["sessionId"], desc: "V2 \u4EFB\u52A1\u5F15\u64CE\u540D\u518C\uFF08list_agents \u6570\u636E\u6E90\uFF09\uFF1A\u6210\u5458\u771F\u5B9E\u72B6\u6001/\u80FD\u529B/\u53EF\u62C5\u4EFB\u804C\u4F4D + \u804C\u4F4D + \u8BE5\u4F1A\u8BDD\u7F16\u961F\u5FEB\u7167\uFF08\u82E5\u5DF2\u751F\u6210\uFF09" },
       { method: "POST", path: "/api/formation/engine/ask", body: ["idempotencyKey", "targetMemberId", "prompt", "title", "context", "requesterId", "sessionId", "targetRoleId", "timeoutMs", "maxAttempts", "parentTaskId", "requiresApproval", "waitMs"], desc: "V2 \u4EFB\u52A1\u5F15\u64CE\uFF1A\u5165\u961F\u5E76\u8C03\u5EA6\u4E00\u4F4D\u6210\u5458\u6267\u884C\uFF08\u5E42\u7B49\u952E\u53BB\u91CD\uFF1B\u5165\u961F\u56FA\u5316\u6210\u5458/\u804C\u4F4D\u6743\u9650\u5FEB\u7167\uFF0C\u5B50\u4EFB\u52A1\u7EE7\u627F\u7236\u4EFB\u52A1\u6743\u9650\u8FB9\u754C\uFF1B\u6210\u5458\u79BB\u7EBF/\u7981\u7528\u660E\u786E\u62A5\u9519\uFF1B\u53D7\u9650\u4E8C\u7EA7\u6C42\u52A9\uFF1AparentTaskId \u8BA1\u7B97\u5C42\u7EA7/\u6B21\u6570/\u73AF\u8DEF\uFF1BrequiresApproval \u8FDB\u5165 waiting_approval\uFF1B\u53EF\u6309 waitMs \u540C\u6B65\u7B49\u5F85\u5E76\u9644\u7ED3\u679C\uFF09" },
+      { method: "POST", path: "/api/formation/engine/ask-batch", body: ["tasks", "sessionId", "requesterId", "depth", "parentTaskId", "idempotencyKey"], desc: "\u6838\u5FC3\u4E00\uFF1A\u5411\u591A\u4E2A\u6210\u5458\u5F02\u6B65\u5E76\u53D1\u6D3E\u53D1\u4EFB\u52A1\uFF0C\u6309\u901A\u7528 resourceKey \u81EA\u52A8\u5E76\u53D1\u6216\u540C\u8D44\u6E90\u6392\u961F\uFF0C\u81EA\u52A8\u8865 outputPath\uFF0C\u7ACB\u5373\u8FD4\u56DE batch taskId\uFF1Bdepth >= 1 \u76F4\u63A5\u62D2\u7EDD" },
+      { method: "GET", path: "/api/formation/engine/batch-status", query: ["id", "offset", "limit"], desc: "\u6838\u5FC3\u4E00\uFF1A\u6309 batch taskId \u67E5\u8BE2\u6279\u6B21\u4E0E\u5404\u5B50\u4EFB\u52A1\u72B6\u6001\uFF08pending/running/succeeded/failed/timeout\uFF09\u53CA\u8F93\u51FA" },
+      { method: "GET", path: "/api/formation/engine/locks", desc: "\u6838\u5FC3\u4E00\uFF1A\u67E5\u8BE2\u901A\u7528\u8D44\u6E90\u9501\uFF08resourceKey\uFF09\u5FEB\u7167\u4E0E\u72B6\u6001\uFF08idle / locked / unknown\uFF09" },
+      { method: "POST", path: "/api/formation/engine/locks/reset", body: ["resourceKey", "mode", "agentId", "reason"], desc: "\u6838\u5FC3\u4E00\uFF1A\u6062\u590D unknown \u6001\u8D44\u6E90\u9501\uFF08mode=probe \u53EA\u8BFB\u63A2\u6D3B\u786E\u8BA4\u7A7A\u95F2\u6062\u590D\uFF0Cmode=manual \u4EBA\u5DE5\u663E\u5F0F\u89E3\u9501\uFF09" },
       { method: "GET", path: "/api/formation/engine/tasks", query: ["status", "sessionId", "memberId", "limit"], desc: "V2 \u4EFB\u52A1\u5F15\u64CE\uFF1A\u4EFB\u52A1\u5217\u8868\uFF08\u6301\u4E45\u5316\u5728 sessions/.formation/tasks.json\uFF09" },
       { method: "GET", path: "/api/formation/engine/task", query: ["id"], desc: "V2 \u4EFB\u52A1\u5F15\u64CE\uFF1A\u5355\u4E2A\u4EFB\u52A1\u8BE6\u60C5\uFF08\u72B6\u6001\u3001\u5C1D\u8BD5\u6B21\u6570\u3001\u9519\u8BEF\u3001\u5386\u53F2\uFF09" },
       { method: "GET", path: "/api/formation/engine/result", query: ["id", "offset", "limit"], desc: "V2 \u4EFB\u52A1\u5F15\u64CE\uFF1A\u53D6\u7ED3\u679C\uFF08\u6458\u8981 + \u5206\u9875\u6B63\u6587 + \u5168\u6587\u8DEF\u5F84\uFF0C\u9632\u6B62\u5927\u7ED3\u679C\u6491\u7206\u4E0A\u4E0B\u6587\uFF09" },
@@ -21099,35 +21903,35 @@ var init_configSchema = __esm({
 
 // src/cli.mjs
 var cli_exports = {};
-import { existsSync as existsSync36, mkdirSync as mkdirSync28, readFileSync as readFileSync33, writeFileSync as writeFileSync26 } from "node:fs";
+import { existsSync as existsSync36, mkdirSync as mkdirSync29, readFileSync as readFileSync34, writeFileSync as writeFileSync26 } from "node:fs";
 import { createServer as createNetServer } from "node:net";
-import { dirname as dirname24, join as join27, resolve as resolve10 } from "node:path";
+import { dirname as dirname25, join as join28, resolve as resolve11 } from "node:path";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 function loadConfig() {
   const candidates = [
     process.env.AGENT_COLLAB_CONFIG,
-    join27(ROOT, "config", "collab.json"),
-    join27(process.cwd(), "config", "collab.json")
+    join28(ROOT, "config", "collab.json"),
+    join28(process.cwd(), "config", "collab.json")
   ].filter(Boolean);
   const exampleCandidates = [
-    join27(ROOT, "config", "collab.example.json"),
-    join27(process.cwd(), "config", "collab.example.json")
+    join28(ROOT, "config", "collab.example.json"),
+    join28(process.cwd(), "config", "collab.example.json")
   ];
   let rawText = null;
-  let configDir = join27(ROOT, "config");
+  let configDir = join28(ROOT, "config");
   let embedded = false;
   for (const p of candidates) {
     if (existsSync36(p)) {
-      rawText = readFileSync33(p, "utf8");
-      configDir = dirname24(resolve10(p));
+      rawText = readFileSync34(p, "utf8");
+      configDir = dirname25(resolve11(p));
       break;
     }
   }
   if (rawText == null) {
     for (const p of exampleCandidates) {
       if (existsSync36(p)) {
-        rawText = readFileSync33(p, "utf8");
-        configDir = dirname24(resolve10(p));
+        rawText = readFileSync34(p, "utf8");
+        configDir = dirname25(resolve11(p));
         console.warn(`[agent-collab] \u672A\u627E\u5230 config/collab.json\uFF0C\u5F53\u524D\u4F7F\u7528\u793A\u4F8B\u914D\u7F6E ${p}\u3002\u5982\u9700\u81EA\u5B9A\u4E49\uFF0C\u8BF7\u590D\u5236\u4E3A config/collab.json \u6216\u8BBE\u7F6E AGENT_COLLAB_CONFIG\u3002`);
         break;
       }
@@ -21144,7 +21948,7 @@ function loadConfig() {
   if (errs.length) throw new Error(`\u914D\u7F6E schema \u6821\u9A8C\u5931\u8D25\uFF1A
 ${formatConfigErrors(errs)}`);
   const rawSessions = raw.sessionsRoot;
-  const defaultSessions = embedded ? resolve10(configDir, !rawSessions || rawSessions === "../sessions" ? "./sessions" : rawSessions) : resolve10(configDir, rawSessions ?? "../sessions");
+  const defaultSessions = embedded ? resolve11(configDir, !rawSessions || rawSessions === "../sessions" ? "./sessions" : rawSessions) : resolve11(configDir, rawSessions ?? "../sessions");
   return {
     ...raw,
     // 配置目录要带出来：方案/团队预设落在 config/presets.json，与 collab.json 同处，
@@ -21160,14 +21964,14 @@ function buildController(config, { verbose = true } = {}) {
     console.log("\u5DF2\u8DF3\u8FC7\u6210\u5458\uFF1A");
     for (const s of skipped) console.log(`  - ${s.id}\uFF1A${s.reason}`);
   }
-  const outbox = join27(config.sessionsRoot, "outbox.jsonl");
+  const outbox = join28(config.sessionsRoot, "outbox.jsonl");
   const panelUrl = config.panel?.enabled === false ? null : `http://${config.panel.host}:${config.panel.port}`;
   const channels = (config.notify?.channels ?? [{ type: "json" }]).filter((c) => c.enabled !== false).map((c) => c.type === "json" ? { ...c, path: outbox } : c);
   const notifier = new Notifier({ channels, outboxPath: outbox, panelUrl });
   const controller = new CollabController({
     drivers,
     sessionsRoot: config.sessionsRoot,
-    cardsDir: config.configDir ? join27(config.configDir, "agents") : null,
+    cardsDir: config.configDir ? join28(config.configDir, "agents") : null,
     notifier,
     routePolicy: config.routePolicy,
     // 调度开关：不配就是串行（与旧行为一致）
@@ -21319,7 +22123,7 @@ async function cmdRun(argv) {
   }
   let spec;
   try {
-    spec = JSON.parse(readFileSync33(resolve10(tasksPath), "utf8"));
+    spec = JSON.parse(readFileSync34(resolve11(tasksPath), "utf8"));
   } catch (error) {
     console.error(`\u8BFB\u53D6\u4EFB\u52A1\u6587\u4EF6\u5931\u8D25\uFF1A${error.message}`);
     process.exitCode = 1;
@@ -21349,7 +22153,7 @@ async function cmdRun(argv) {
   }
   printResults(result);
   console.log(`
-\u8D26\u672C\uFF1A${join27(result.session.dir, "ledger.jsonl")}`);
+\u8D26\u672C\uFF1A${join28(result.session.dir, "ledger.jsonl")}`);
   console.log(`\u603B\u7ED3\uFF1A${result.summaryPath}`);
   console.log(`\u901A\u77E5\uFF1A${outbox}`);
   if (result.pendingApprovals?.length) {
@@ -21479,10 +22283,10 @@ function cmdConversations(action, flags2) {
   process.exitCode = 1;
 }
 function probePort(port, host) {
-  return new Promise((resolve11) => {
+  return new Promise((resolve12) => {
     const s = createNetServer();
-    s.once("error", () => resolve11(false));
-    s.listen(port, host, () => s.close(() => resolve11(true)));
+    s.once("error", () => resolve12(false));
+    s.listen(port, host, () => s.close(() => resolve12(true)));
   });
 }
 async function startPanel(config, port) {
@@ -21501,9 +22305,9 @@ async function startPanel(config, port) {
   const panel = createPanelServer({
     controller,
     sessionsRoot: config.sessionsRoot,
-    presetsPath: join27(config.configDir ?? join27(ROOT, "config"), "presets.json"),
+    presetsPath: join28(config.configDir ?? join28(ROOT, "config"), "presets.json"),
     // V2 阶段 1：成员仓库 / 职位系统落盘到 config 同目录，成员清单取 collab.json 原始 drivers（含已禁用）
-    configDir: config.configDir ?? join27(ROOT, "config"),
+    configDir: config.configDir ?? join28(ROOT, "config"),
     driverSpecs: config.drivers,
     notifyChannels: config.notify?.channels ?? [],
     log: (entry) => {
@@ -21514,9 +22318,9 @@ async function startPanel(config, port) {
   });
   const info = await panel.listen(actual, host);
   if (actual !== base) console.log(`\u7AEF\u53E3 ${base} \u88AB\u5360\u7528\uFF0C\u9762\u677F\u6539\u7528 ${actual}`);
-  const portFile = join27(config.sessionsRoot, ".panel-port.json");
+  const portFile = join28(config.sessionsRoot, ".panel-port.json");
   try {
-    mkdirSync28(config.sessionsRoot, { recursive: true });
+    mkdirSync29(config.sessionsRoot, { recursive: true });
     writeFileSync26(portFile, JSON.stringify({
       port: actual,
       url: info.url,
@@ -21594,9 +22398,9 @@ var init_cli = __esm({
     init_server();
     init_configSchema();
     init_assets();
-    HERE2 = dirname24(fileURLToPath6(import.meta.url));
+    HERE2 = dirname25(fileURLToPath6(import.meta.url));
     IS_SINGLE = Boolean(globalThis.__COLLAB_ASSETS__);
-    ROOT = IS_SINGLE ? HERE2 : resolve10(HERE2, "..");
+    ROOT = IS_SINGLE ? HERE2 : resolve11(HERE2, "..");
     MOCK_TASKS = [
       {
         title: "\u751F\u6210\u65B9\u6848\u8981\u70B9\u6E05\u5355",
@@ -21685,7 +22489,7 @@ var init_cli = __esm({
 });
 
 // single-entry.mjs
-globalThis.__COLLAB_ASSETS__ = { "config/collab.json": '{\n  "$comment": "\u8131\u654F\u793A\u4F8B\uFF1A\u590D\u5236\u4E3A config/collab.json \u540E\u6309\u672C\u673A\u73AF\u5883\u586B\u5199\uFF1B\u771F\u5B9E\u914D\u7F6E\u5DF2\u88AB .gitignore \u5FFD\u7565\uFF0C\u7981\u6B62\u63D0\u4EA4\u3002",\n  "version": 2,\n  "sessionsRoot": "../sessions",\n  "routePolicy": {\n    "maxConcurrent": 1,\n    "weights": {\n      "fit": 0.6,\n      "availability": 0.25,\n      "cost": 0.15\n    }\n  },\n  "scheduler": {\n    "parallel": false,\n    "cliMax": 2,\n    "guiMax": 1,\n    "$comment": "parallel=false \u65F6\u9010\u6761\u4E32\u884C\uFF08\u65E7\u884C\u4E3A\uFF09\u3002\u5F00\u4E86\u4EE5\u540E\uFF1AGUI \u6210\u5458\u56FA\u5B9A 1 \u4E2A\uFF08\u62A2\u771F\u4EBA\u684C\u9762\uFF09\uFF0CCLI \u6210\u5458\u6700\u591A cliMax \u4E2A\uFF1B\u540C\u4E00\u6539\u52A8\u76EE\u5F55\u7684\u5199\u4EFB\u52A1\u4ECD\u7136\u4E32\u884C\u3002"\n  },\n  "panel": {\n    "port": 7788,\n    "host": "127.0.0.1",\n    "$comment": "\u53EA\u76D1\u542C\u56DE\u73AF\u5730\u5740\uFF1A\u9762\u677F\u80FD\u6279\u51C6\u4E0D\u53EF\u9006\u52A8\u4F5C\uFF0C\u4E0D\u8BE5\u66B4\u9732\u5230\u5C40\u57DF\u7F51\u3002\u7AEF\u53E3\u5360\u7528\u4F1A\u81EA\u52A8\u987A\u5EF6\u3002"\n  },\n  "notify": {\n    "channels": [\n      {\n        "type": "json"\n      },\n      {\n        "type": "console"\n      },\n      {\n        "type": "wecom",\n        "enabled": false,\n        "$comment": "\u6309\u9700\u586B\u5199\u4F01\u4E1A\u5FAE\u4FE1\u673A\u5668\u4EBA\u914D\u7F6E\uFF08\u4E0D\u8981\u63D0\u4EA4\u771F\u5B9E\u503C\uFF09",\n        "timeoutMs": 8000\n      },\n      {\n        "type": "feishu",\n        "enabled": false,\n        "$comment": "\u6309\u9700\u586B\u5199\u98DE\u4E66 CLI \u8DEF\u5F84\uFF08\u4E0D\u8981\u63D0\u4EA4\u771F\u5B9E\u503C\uFF09",\n        "pollIntervalMs": 3000,\n        "timeoutMs": 15000\n      },\n      {\n        "type": "wecom-cli",\n        "enabled": false,\n        "timeoutMs": 10000,\n        "$comment": "\u6309\u9700\u586B\u5199\u4F01\u4E1A\u5FAE\u4FE1 CLI \u8DEF\u5F84\u3001\u914D\u7F6E\u76EE\u5F55\u4E0E\u4F1A\u8BDD ID\uFF08\u4E0D\u8981\u63D0\u4EA4\u771F\u5B9E\u503C\uFF09"\n      }\n    ]\n  },\n  "drivers": [\n    {\n      "id": "mock-planner",\n      "kind": "mock",\n      "latencyMs": 200,\n      "persona": "\u89C4\u5212\u578B\u6210\u5458",\n      "cost": 1,\n      "capabilities": {\n        "text": 0.9,\n        "file-write": 0.8,\n        "planning": 0.95\n      }\n    },\n    {\n      "id": "mock-writer",\n      "kind": "mock",\n      "latencyMs": 400,\n      "persona": "\u5199\u4F5C\u578B\u6210\u5458",\n      "cost": 1.2,\n      "capabilities": {\n        "text": 0.95,\n        "file-write": 0.95,\n        "writing": 0.95\n      }\n    },\n    {\n      "id": "doubao",\n      "kind": "doubao",\n      "enabled": true,\n      "cost": 3,\n      "autoGrantPermission": true,\n      "capabilities": {\n        "file-write": 0.9,\n        "local-exec": 0.9,\n        "gui-control": 0.85\n      },\n      "$comment": "\u771F\u8DD1\u524D\u628A enabled \u6539\u4E3A true\uFF1B\u9700\u8C46\u5305\u4EE5 --remote-debugging-port=9222 \u542F\u52A8\u4E14\u5904\u4E8E\u5DE5\u4F5C\u6A21\u5F0F\u3002cost \u9AD8\u662F\u56E0\u4E3A\u5B83\u5360\u7528\u771F\u4EBA\u684C\u9762\u3002"\n    },\n    {\n      "id": "workbuddy",\n      "kind": "workbuddy-cli",\n      "enabled": false,\n      "cost": 2,\n      "permissionMode": "acceptEdits",\n      "timeoutMs": 1200000,\n      "capabilities": {\n        "file-write": 0.95,\n        "local-exec": 0.9,\n        "doc-gen": 0.92,\n        "analysis": 0.9\n      },\n      "$comment": "\u975E\u4EA4\u4E92\u8DEF\u7EBF\uFF1A\u5185\u7F6E codebuddy CLI\uFF08-p + JSON \u8F93\u51FA + --add-dir \u9650\u5B9A\u53EF\u5199\u76EE\u5F55\uFF09\u3002\u8BE5\u5B89\u88C5\u5305\u53EA\u6709 lite \u6784\u5EFA\u3001\u6CA1\u6709\u4EA4\u4E92\u754C\u9762\uFF0C\u56E0\u6B64\u51ED\u636E\u5FC5\u987B\u5916\u90E8\u63D0\u4F9B\uFF1Anpm run wb:set-token \u5199\u5165 .credentials/codebuddy-token\uFF08\u9700\u540C\u65F6\u5E26 CODEBUDDY_INTERNET_ENVIRONMENT=internal\uFF0C\u5426\u5219\u4E2D\u56FD\u7248\u4F1A\u8BA4\u8BC1\u5931\u8D25\uFF09\u3002\u672A\u914D\u51ED\u636E\u65F6\u9759\u6001\u5224\u5931\u8D25\u3001\u4E0D\u542F\u5B50\u8FDB\u7A0B\u3001\u8DEF\u7531\u81EA\u52A8\u8DF3\u8FC7\u3002\u8BCA\u65AD\uFF1Anpm run wb:diagnose\u3002"\n    },\n    {\n      "id": "workbuddy-ui",\n      "kind": "workbuddy",\n      "enabled": true,\n      "cost": 3,\n      "capabilities": {\n        "file-write": 0.95,\n        "local-exec": 0.95,\n        "doc-gen": 0.9,\n        "writing": 0.9,\n        "gui-control": 0.8\n      },\n      "$comment": "\u5DF2\u63A5\u901A\uFF082026-12-04 14:36 \u771F\u673A\u9A8C\u8BC1\u901A\u8FC7\uFF09\u3002\u524D\u7F6E\uFF1AWorkBuddy \u4EE5 --remote-debugging-port=9223 \u542F\u52A8\uFF08\u53CC\u51FB wb-restart-with-cdp.cmd\uFF0C\u6BCF\u6B21\u91CD\u542F\u5E94\u7528\u540E\u90FD\u8981\u91CD\u8DD1\uFF09\uFF0C\u9009\u62E9\u5668\u5DF2 calibrated\u3002\u786C\u7EA6\u675F\uFF1A\u5E94\u7528\u53EA\u6709 1 \u4E2A renderer \u9875\u9762\uFF0Cdriver \u4E0E\u7528\u6237\u5171\u4EAB\u540C\u4E00\u89C6\u56FE\u2014\u2014\u6D3E\u5355\u671F\u95F4\u4E0D\u5F97\u5207\u6362\u4F1A\u8BDD\uFF0C\u5426\u5219 readResult \u4F1A\u8BFB\u5230\u522B\u7684\u4F1A\u8BDD\u3002\u6539\u7248\u540E\u91CD\u8DD1 scripts/probe-ui.mjs \u91CD\u65B0\u6821\u51C6\u3002"\n    },\n    {\n      "id": "qwenwork-ui",\n      "kind": "qwenwork",\n      "enabled": true,\n      "cost": 3,\n      "endpoint": "http://127.0.0.1:9225",\n      "capabilities": {\n        "file-write": 0.92,\n        "local-exec": 0.9,\n        "doc-gen": 0.9,\n        "gui-control": 0.85\n      },\n      "$comment": "\u5343\u95EE\u529E\u516C\uFF08QwenWork 2.5.0\uFF0C2026-12-10 \u6821\u51C6\uFF09\u3002\u524D\u7F6E\uFF1AQwenWorkCN.exe --remote-debugging-port=9225\uFF08Launcher.exe \u4E0D\u8F6C\u53D1\u8C03\u8BD5\u53C2\u6570\uFF0C\u7528 qw-restart-with-cdp.cmd \u5B83\u4F1A\u81EA\u52A8\u6311\u6700\u65B0\u7248\u672C\u76EE\u5F55\uFF09\uFF1B\u9009\u62E9\u5668\u5DF2 calibrated\uFF0C\u4F1A\u8BDD\u9501\u7528 URL \u7684 chat id\u3002selectorsPath \u4E0D\u5199\uFF0C\u6309 kind \u81EA\u52A8\u53D6 drivers/qwenwork-selectors.json\u3002"\n    },\n    {\n      "id": "dsh",\n      "kind": "dsh",\n      "enabled": false,\n      "cost": 2,\n      "capabilities": {\n        "file-write": 0.9,\n        "local-exec": 0.9,\n        "doc-gen": 0.95,\n        "gui-control": 0.8\n      },\n      "endpoint": "http://127.0.0.1:9224",\n      "$comment": "\u5BA1\u67E5/\u65B9\u6848\u6210\u5458\u3002WorkBuddy \u79EF\u5206\u8017\u5C3D\u540E\u7531 DSH \u63A5\u624B\u8BBE\u8BA1\u4E0E\u4EE3\u7801\u5BA1\u67E5\u3002doc-gen 0.95 \u9AD8\u4E8E workbuddy-ui \u7684 0.9\uFF0C\u65B9\u6848\u7C7B\u4EFB\u52A1\u4F18\u5148\u8DEF\u7531\u5230\u5B83\u3002\u590D\u7528 WorkBuddyDriver\uFF08DSH \u4E5F\u662F Electron\uFF0C\u4E14\u65E0 CLI\uFF09\u3002\u524D\u7F6E\uFF1ADSH \u4EE5 --remote-debugging-port=9224 \u542F\u52A8\uFF08\u684C\u9762\u300C\u542F\u52A8DSH\uFF08\u534F\u4F5C\uFF09\u300D\uFF09\uFF0C\u4E14 dsh-selectors.json \u5FC5\u987B calibrated\u2014\u2014\u672A\u6821\u51C6\u65F6 health \u8FD4\u56DE false\u3001\u8DEF\u7531\u81EA\u52A8\u8DF3\u8FC7\uFF0C\u4E0D\u4F1A\u8BEF\u6D3E\u3002selectorsPath \u4E0D\u5199\uFF0C\u6309 kind \u81EA\u52A8\u53D6 drivers/dsh-selectors.json\u3002"\n    }\n  ]\n}', "doubao-selectors.json": '{\n  "$comment": "\u8C46\u5305\u5BA2\u6237\u7AEF CDP \u9009\u62E9\u5668\u4E0E\u7B49\u5F85\u53C2\u6570\u3002P0 \u5B9E\u6D4B\uFF082026-12-04\uFF09\u786E\u8BA4\u7684\u7A33\u5B9A\u951A\u70B9\uFF0CUI \u6539\u7248\u65F6\u53EA\u6539\u8FD9\u91CC\uFF0C\u4E0D\u6539 driver \u4EE3\u7801\u3002",\n  "version": 1,\n  "endpoint": "http://127.0.0.1:9222",\n  "target": {\n    "type": "page",\n    "urlIncludes": ["doubao-chat/chat"]\n  },\n  "chat": {\n    "inputSelector": ".ProseMirror",\n    "sendButton": { "ariaLabel": "\u53D1\u9001" },\n    "workingMarkers": ["\u6B63\u5728\u5DE5\u4F5C\u4E2D", "\u751F\u6210\u4E2D", "\u6267\u884C\u4E2D", "\u6B63\u5728\u6267\u884C"],\n    "doneMarkers": ["\u5171\u7528\u65F6", "\u5DF2\u5B8C\u6210", "\u8017\u65F6"],\n    "envButton": { "text": "\u672C\u5730\u7535\u8111", "testId": "chat_input_action_mode" },\n    "permissionButton": { "ariaLabel": "\u5168\u90E8\u5141\u8BB8", "text": "\u5168\u90E8\u5141\u8BB8" },\n    "newTaskButton": { "text": "\u65B0\u5DE5\u4F5C\u4EFB\u52A1" },\n    "workTab": { "text": "\u5DE5\u4F5C" }\n  },\n  "timing": {\n    "afterClickMs": 1200,\n    "afterInsertMs": 400,\n    "afterSendMs": 2000,\n    "pollIntervalMs": 3000,\n    "hardTimeoutMs": 600000,\n    "inputWaitMs": 10000,\n    "inputPollMs": 500\n  }\n}\n', "workbuddy-selectors.json": '{\n  "_status": "calibrated",\n  "_calibratedAt": "2026-12-04T14:26:00+08:00",\n  "_target": "WorkBuddy 5.11.3 / Electron 37.10.3 / Chrome 138\uFF08\u5B9E\u6D4B\u4E8E 127.0.0.1:9223\uFF09",\n  "_reverified": "2026-12-05 \u5728 5.12.3 \u4E0A\u91CD\u63A2\uFF08scripts/probe-ui.mjs --port 9223\uFF09\uFF1A\u53EF\u7F16\u8F91\u5143\u7D20\u6574\u9875\u4ECD 1 \u4E2A\u3001\u300C\u65B0\u5EFA\u4EFB\u52A1\u300D\u3001aria-label=\u53D1\u9001\u3001data-testid \u4ECD\u53EA\u6709 titlebar-row\uFF0C\u951A\u70B9\u5168\u90E8\u6CBF\u7528\uFF0C\u672A\u6539\u9009\u62E9\u5668\u3002\u6CE8\u610F 5.12.3 \u8D77\u771F\u5B9E\u4E3B\u7A0B\u5E8F\u662F versions/<ver>/WorkBuddy-app.exe\uFF0C\u9876\u5C42 WorkBuddy.exe \u53EA\u662F\u542F\u52A8\u58F3\u3001\u4E0D\u8F6C\u53D1\u8C03\u8BD5\u53C2\u6570\u3002",\n  "_howCalibrated": [\n    "\u542F\u52A8\uFF1A\u53CC\u51FB wb-restart-with-cdp.cmd\uFF08\u5148\u6740\u8FDB\u7A0B\u518D\u5E26 --remote-debugging-port=9223 \u91CD\u542F\uFF0C\u5E76\u81EA\u68C0\u7AEF\u53E3\uFF09",\n    "\u63A2\u6D4B\uFF1Anode scripts/probe-ui.mjs --port 9223 --shot probe-workbuddy.png",\n    "\u590D\u6838\uFF1Anode scripts/_inspect.mjs\uFF08\u8F93\u5165\u6846\u5019\u9009\u3001\u8F93\u5165\u533A\u6309\u94AE\u3001\u9875\u811A\u6807\u8BB0\u4E00\u6B21\u6027\u5217\u51FA\uFF09"\n  ],\n  "_evidence": {\n    "composer": "\u9996\u9875\u4E0E\u4F1A\u8BDD\u9875\u5171\u7528\u540C\u4E00\u4E2A\u53EF\u7F16\u8F91\u5143\u7D20 div[contenteditable=true]\uFF08class _editable_1cxd2_1\uFF09\uFF0C\u6574\u9875\u53EA\u6709 1 \u4E2A\u3002\u9996\u9875\u6CA1\u6709\u4EFB\u4F55 data-testid \u951A\u70B9\uFF08\u6574\u9875\u4EC5 titlebar-row\uFF09\uFF0C\u6240\u4EE5\u9009\u62E9\u5668\u4E0D\u80FD\u4F9D\u8D56 conversation-input",\n    "sendButton": "\u7A7A\u8F93\u5165\u65F6\u8F93\u5165\u533A\u6CA1\u6709\u53D1\u9001\u6309\u94AE\uFF0856x32 \u90A3\u4E2A\u662F\u8FDE\u63A5\u5668 chip\uFF09\uFF0C\u56E0\u6B64\u4EE5 Enter \u63D0\u4EA4\u4E3A\u4E3B\u3001\u6309\u94AE\u4E3A\u515C\u5E95",\n    "newTask": "\u4FA7\u680F\u300C\u65B0\u5EFA\u4EFB\u52A1\u300D\u6309\u94AE\uFF0C\u6587\u5B57\u7CBE\u786E\u5339\u914D\uFF1B\u70B9\u51FB\u540E\u89C6\u56FE\u5207\u5230\u9996\u9875\uFF08\u6807\u9898 WorkBuddy, \u6211\u5E2E\u4F60\uFF09",\n    "stop": "\u8FD0\u884C\u4E2D\u51FA\u73B0 aria-label=\u505C\u6B62 \u7684 32x32 \u6309\u94AE",\n    "markers": "\u8FD0\u884C\u4E2D\u9875\u811A text=\u6B63\u5728\u6267\u884C\u547D\u4EE4/\u5DF2\u6D88\u8017\uFF1B\u7ED3\u675F\u540E\u53D8\u4E3A \u5171\u6D88\u8017\uFF08conversation-finished-footer\uFF09\u3002\u6CE8\u610F\u4E24\u4E2A\u9875\u811A\u4F1A\u540C\u65F6\u5B58\u5728\u4E8E DOM\uFF0C\u5224\u5B9A\u65F6 done \u9700\u538B\u8FC7 working"\n  },\n  "endpoint": "http://127.0.0.1:9223",\n  "target": {\n    "type": "page",\n    "urlIncludes": ["renderer/index"],\n    "urlExcludes": ["windowKind=settings", "windowAppId=settings"]\n  },\n  "ui": {\n    "composer": "div[contenteditable=\\"true\\"]",\n    "sendKey": "Enter",\n    "sendButton": { "ariaLabel": "\u53D1\u9001" },\n    "newTaskButton": { "text": "\u65B0\u5EFA\u4EFB\u52A1" },\n    "stopButton": { "ariaLabel": "\u505C\u6B62" },\n    "conversationCard": ".cb-agent-card[data-conversation-id]",\n    "conversationSelectedClass": "_selected_",\n    "alwaysNewTask": true\n  },\n  "markers": {\n    "working": ["\u6B63\u5728\u6267\u884C\u547D\u4EE4", "\u601D\u8003\u4E2D", "\u6B63\u5728\u6267\u884C", "\u6B63\u5728\u751F\u6210"],\n    "done": ["\u5171\u6D88\u8017"]\n  },\n  "timing": {\n    "afterClickMs": 800,\n    "afterInsertMs": 500,\n    "afterSendMs": 2500,\n    "pollIntervalMs": 3000,\n    "hardTimeoutMs": 900000\n  }\n}\n', "qwenwork-selectors.json": '{\n  "_status": "calibrated",\n  "name": "\u5343\u95EE\u529E\u516C",\n  "_calibratedAt": "2026-12-10T19:20:00+08:00",\n  "_target": "\u5343\u95EE\u529E\u516C 2.5.0-26120801 / Electron 38.8.6 / Chrome 140.0.7339.249\uFF08\u5B9E\u6D4B\u4E8E 127.0.0.1:9225\uFF09",\n  "_previousTarget": "\u5343\u95EE\u529E\u516C 2.4.4-26120201\uFF082026-12-07 \u6821\u51C6\uFF09",\n  "_changelog": [\n    "2026-12-10 \u91CD\u65B0\u5E94\u7528 2.5.0 \u6821\u51C6\uFF0812-09 \u9996\u7248\u88AB\u56DE\u6EDA\uFF0C\u672C\u6B21\u91CD\u505A\u5E76\u6838\u5BF9\u8C03\u7528\u94FE\uFF09\u3002",\n    "\u4EE5\u4E0B\u90FD\u4E0D\u662F\u300C\u4E0D\u6539\u5C31\u574F\u300D\uFF1A\u65E7\u503C\u9760\u5339\u914D\u89C4\u5219\u4ECD\u53EF\u5DE5\u4F5C\uFF0C\u672C\u6B21\u662F\u6821\u51C6\u5230\u771F\u5B9E\u6587\u6848 + \u52A0\u56FA\u3002",\n    "  \xB7 stopButton\uFF1A\u9875\u9762 aria-label \u7531\u300C\u505C\u6B62\u300D\u53D8\u4E3A\u300C\u505C\u6B62\u751F\u6210\u300D\u3002driver \u8D70 clickByLabel(exact:false)\uFF0C",\n    "    \u5339\u914D\u89C4\u5219\u662F\u300C\u9875\u9762 aria-label \u5305\u542B\u914D\u7F6E\u503C\u300D\uFF08cdp.mjs:162\uFF09\uFF0C\u6240\u4EE5\u65E7\u503C\u300C\u505C\u6B62\u300D\u4ECD\u80FD\u547D\u4E2D\u300C\u505C\u6B62\u751F\u6210\u300D\u3002",\n    "    \u6539\u6210\u7CBE\u786E\u503C\u53EA\u4E3A\u5C06\u6765\u9875\u9762\u51FA\u73B0\u591A\u4E2A\u542B\u300C\u505C\u6B62\u300D\u7684\u6309\u94AE\u65F6\u4E0D\u4F1A\u70B9\u9519\u3002",\n    "  \xB7 working marker\uFF1A\u300C\u6B63\u5728\u6267\u884C\u547D\u4EE4\u300D\u300C\u6B63\u5728\u751F\u6210\u300D\u5728 2.5.0 \u8FD0\u884C\u6001\u672A\u518D\u51FA\u73B0\uFF1B\u300C\u6B63\u5728\u6267\u884C\u300D\u300C\u601D\u8003\u4E2D\u300D\u4ECD\u6709\u6548",\n    "    \uFF08isWorking \u7528 text.includes\uFF0C\u300C\u6B63\u5728\u6267\u884C\u300D\u53EF\u5339\u914D\u300C\u6B63\u5728\u6267\u884C 8 \u79D2\u300D\uFF09\u3002",\n    "    \u65B0\u589E\u300C\u6B63\u5728\u51C6\u5907\u300D\u300C\u6B63\u5728\u7406\u89E3\u9700\u6C42\u300D\u8986\u76D6\u4EFB\u52A1\u65E9\u671F\u2014\u2014\u5B9E\u6D4B\u53D1\u9001\u540E +2000ms~+8500ms \u8FD9 6.5 \u79D2\u91CC\u53EA\u6709\u8FD9\u4E24\u4E2A\u6587\u6848\u3002",\n    "    \u5F71\u54CD\u9762\uFF1Aworking \u53EA\u5728\u4EA7\u7269\u5DF2\u843D\u76D8\u65F6\u51B3\u5B9A\u300C\u8981\u4E0D\u8981\u518D\u7B49\u4E00\u6B21 mtime \u7A33\u5B9A\u300D\uFF08WorkBuddyDriver.mjs:633\uFF09\uFF0C",\n    "    early window \u5224 false \u4E0D\u4F1A\u9020\u6210\u5047\u5B8C\u6210\uFF08\u6B64\u65F6\u4EA7\u7269\u5C1A\u672A\u843D\u76D8\uFF09\u3002",\n    "  \u2713 composer / sendButton / newTaskButton / target / done marker \u5168\u90E8\u4E0D\u53D8"\n  ],\n  "_howCalibrated": [\n    "\u542F\u52A8\uFF1AQwenWorkCN.exe --remote-debugging-port=9225\uFF08Launcher.exe \u4E0D\u8F6C\u53D1\u8C03\u8BD5\u53C2\u6570\uFF0C\u5FC5\u987B\u76F4\u63A5\u542F\u52A8\u7248\u672C\u76EE\u5F55\u91CC\u7684\u4E3B\u7A0B\u5E8F\uFF09",\n    "\u63A2\u6D4B\uFF1ACDP /json \u53EA\u6709 1 \u4E2A page\uFF0CURL \u542B out/renderer/index.html?windowId=main&windowStorageId=main",\n    "\u6838\u5BF9\uFF1Acontenteditable \u8F93\u5165\u6846 1 \u4E2A\uFF0Caria-label=\u63CF\u8FF0\u4EFB\u52A1\uFF0C\u8F93\u5165/\u8C03\u7528\u6280\u80FD\uFF1B\u53D1\u9001\u6309\u94AE aria-label=\u53D1\u9001\u6D88\u606F\uFF1B\u65B0\u4EFB\u52A1\u6309\u94AE aria-label=\u65B0\u4EFB\u52A1",\n    "\u8FD0\u884C\u6001\u6838\u5BF9\uFF1A\u53D1\u6162\u4EFB\u52A1\u540E 100ms \u91C7\u6837 button[aria-label] \u5DEE\u96C6\uFF0C\u5B9A\u4F4D\u5230\u300C\u505C\u6B62\u751F\u6210\u300D\uFF1B\u518D\u91C7\u6837 body \u6587\u672C\u5DEE\u96C6\u5B9A\u4F4D working markers"\n  ],\n  "_evidence": {\n    "composer": "\u6574\u9875\u552F\u4E00\u7684 div[contenteditable=\\"true\\"][role=\\"textbox\\"]\uFF0Caria-label=\u63CF\u8FF0\u4EFB\u52A1\uFF0C\u8F93\u5165/\u8C03\u7528\u6280\u80FD\uFF082.5.0 \u5B9E\u6D4B 1 \u4E2A\uFF0C\u4E00\u81F4\uFF09",\n    "sendButton": "\u7A7A\u8F93\u5165\u65F6 aria-label=\u53D1\u9001\u6D88\u606F \u7684\u6309\u94AE\u4E3A disabled\uFF0C\u6709\u5185\u5BB9\u540E\u53D8 enabled\uFF1BEnter \u4E3A\u4E3B\u3001\u6309\u94AE\u4E3A\u515C\u5E95\uFF082.5.0 \u5B9E\u6D4B\u4E00\u81F4\uFF09",\n    "newTask": "\u5DE6\u4E0A\u89D2 aria-label=\u65B0\u4EFB\u52A1\uFF1B\u70B9\u51FB\u540E\u56DE\u5230\u9996\u9875\uFF082.5.0 \u5B9E\u6D4B\u4E00\u81F4\uFF09",\n    "stop": "\u8FD0\u884C\u4E2D\u51FA\u73B0 aria-label=\u505C\u6B62\u751F\u6210 \u7684\u6309\u94AE\uFF082.4.4 \u662F\u300C\u505C\u6B62\u300D\uFF09\u3002\u5B9E\u6D4B\u6162\u4EFB\u52A1\u53D1\u9001\u540E +1700ms \u51FA\u73B0\uFF0C\u70B9\u51FB\u540E\u6D88\u5931",\n    "markers": "\u4EFB\u52A1\u5B8C\u6210\u9875\u811A\u663E\u793A\u300C\u4EFB\u52A1\u5DF2\u5B8C\u6210 N \u79D2\u300D\uFF1B\u8FD0\u884C\u4E2D\u4F9D\u6B21\u51FA\u73B0 \u6B63\u5728\u51C6\u5907 \u2192 \u6B63\u5728\u7406\u89E3\u9700\u6C42 \u2192 \u6B63\u5728\u6267\u884C N \u79D2 / \u601D\u8003\u4E2D \u2192 \u601D\u8003\u5DF2\u5B8C\u6210",\n    "url": "2.5.0 \u8D77 URL \u7531 index.html#windowId=main \u53D8\u4E3A index.html?windowId=main&windowStorageId=main&chat=<id>\uFF1BurlIncludes \u4ECD\u547D\u4E2D"\n  },\n  "endpoint": "http://127.0.0.1:9225",\n  "session": {\n    "mode": "url"\n  },\n  "target": {\n    "type": "page",\n    "urlIncludes": ["out/renderer/index"],\n    "urlExcludes": ["windowKind=settings", "windowAppId=settings"]\n  },\n  "ui": {\n    "composer": "div[contenteditable=\\"true\\"][role=\\"textbox\\"]",\n    "sendKey": "Enter",\n    "sendButton": { "ariaLabel": "\u53D1\u9001\u6D88\u606F" },\n    "newTaskButton": { "ariaLabel": "\u65B0\u4EFB\u52A1" },\n    "stopButton": { "ariaLabel": "\u505C\u6B62\u751F\u6210" },\n    "alwaysNewTask": true\n  },\n  "markers": {\n    "working": ["\u6B63\u5728\u51C6\u5907", "\u6B63\u5728\u7406\u89E3\u9700\u6C42", "\u6B63\u5728\u6267\u884C", "\u601D\u8003\u4E2D", "\u6B63\u5728\u6267\u884C\u547D\u4EE4", "\u6B63\u5728\u751F\u6210"],\n    "done": ["\u4EFB\u52A1\u5DF2\u5B8C\u6210"]\n  },\n  "timing": {\n    "afterClickMs": 800,\n    "afterInsertMs": 400,\n    "afterSendMs": 1500,\n    "pollIntervalMs": 3000,\n    "hardTimeoutMs": 600000\n  }\n}\n', "panel/index.html": `<!DOCTYPE html>
+globalThis.__COLLAB_ASSETS__ = { "config/collab.json": '{\n  "$comment": "agent-collab \u8FD0\u884C\u914D\u7F6E\u3002sessionsRoot \u76F8\u5BF9\u672C\u6587\u4EF6\u89E3\u6790\uFF0C\u4FDD\u8BC1\u81EA\u5305\u542B\u3002drivers \u91CC\u6BCF\u4E2A\u6761\u76EE\u5BF9\u5E94\u4E00\u4E2A\u6267\u884C\u6210\u5458\uFF1Acapabilities \u4E3A {\u80FD\u529B: \u7B49\u7EA70..1}\uFF0Ccost \u4E3A\u76F8\u5BF9\u6210\u672C\u6307\u6570\uFF08\u8D8A\u5C0F\u8D8A\u4FBF\u5B9C\uFF09\u3002",\n  "version": 2,\n  "sessionsRoot": "../sessions",\n  "routePolicy": {\n    "maxConcurrent": 1,\n    "weights": {\n      "fit": 0.6,\n      "availability": 0.25,\n      "cost": 0.15\n    }\n  },\n  "scheduler": {\n    "parallel": false,\n    "cliMax": 2,\n    "guiMax": 1,\n    "$comment": "parallel=false \u65F6\u9010\u6761\u4E32\u884C\uFF08\u65E7\u884C\u4E3A\uFF09\u3002\u5F00\u4E86\u4EE5\u540E\uFF1AGUI \u6210\u5458\u56FA\u5B9A 1 \u4E2A\uFF08\u62A2\u771F\u4EBA\u684C\u9762\uFF09\uFF0CCLI \u6210\u5458\u6700\u591A cliMax \u4E2A\uFF1B\u540C\u4E00\u6539\u52A8\u76EE\u5F55\u7684\u5199\u4EFB\u52A1\u4ECD\u7136\u4E32\u884C\u3002"\n  },\n  "panel": {\n    "port": 7788,\n    "host": "127.0.0.1",\n    "$comment": "\u53EA\u76D1\u542C\u56DE\u73AF\u5730\u5740\uFF1A\u9762\u677F\u80FD\u6279\u51C6\u4E0D\u53EF\u9006\u52A8\u4F5C\uFF0C\u4E0D\u8BE5\u66B4\u9732\u5230\u5C40\u57DF\u7F51\u3002\u7AEF\u53E3\u5360\u7528\u4F1A\u81EA\u52A8\u987A\u5EF6\u3002"\n  },\n  "notify": {\n    "channels": [\n      {\n        "type": "json"\n      },\n      {\n        "type": "console"\n      },\n      {\n        "type": "wecom",\n        "enabled": false,\n        "$comment": "\u542F\u7528\u524D\u628A enabled \u6539 true\uFF0C\u5E76\u8BBE WECOM_WEBHOOK_URL\uFF1BmentionOnApproval \u586B\u4F01\u4E1A\u5FAE\u4FE1 userid\uFF0C\u6536\u5230\u5F85\u6279\u51C6\u901A\u77E5\u65F6 @ \u5230\u4EBA\u3002",\n        "timeoutMs": 8000\n      },\n      {\n        "type": "feishu",\n        "enabled": false,\n        "$comment": "V2.2 \u5BA1\u6279\u8EAB\u4EFD B \u65B9\u6848\uFF1A\u4EFB\u52A1\u5F85\u6279\u51C6\u65F6\u7528\u98DE\u4E66\u6D88\u606F\u53D1\u786E\u8BA4\u7801\uFF0C\u8F6E\u8BE2\u56DE\u590D\u300C\u540C\u610F/\u62D2\u7EDD + \u786E\u8BA4\u7801\u300D\u3002\u4E0D\u586B userId/chatId \u65F6\u7528 lark-cli \u5F53\u524D\u7528\u6237\u7ED9\u81EA\u5DF1\u53D1\uFF1B\u4E0D\u586B approverOpenIds \u65F6\u53EA\u8BA4\u5F53\u524D\u7528\u6237\u81EA\u5DF1\u7684 open_id\u3002cliPath \u4E3A\u672C\u673A\u8DEF\u5F84\uFF0C\u6362\u673A\u5668\u6309\u5B9E\u9645\u6539\u3002",\n        "pollIntervalMs": 3000,\n        "timeoutMs": 15000\n      },\n      {\n        "type": "wecom-cli",\n        "enabled": false,\n        "timeoutMs": 10000,\n        "$comment": "\u4F01\u4E1A\u5FAE\u4FE1\u667A\u80FD\u673A\u5668\u4EBA\u901A\u9053\uFF08P1-1/P1-5 \u66FF\u4EE3\u98DE\u4E66\uFF09\uFF1A\u8C03\u7528\u672C\u673A wecom-cli message aibot send\uFF1BconfigDir \u4E3A\u5DF2\u6388\u6743\u8FDE\u63A5\u5668\u76EE\u5F55\uFF0CchatId \u4E3A\u4F01\u4E1A\u5FAE\u4FE1 userid/\u4F1A\u8BDD ID"\n      }\n    ]\n  },\n  "drivers": [\n    {\n      "id": "mock-planner",\n      "kind": "mock",\n      "latencyMs": 200,\n      "persona": "\u89C4\u5212\u578B\u6210\u5458",\n      "cost": 1,\n      "capabilities": {\n        "text": 0.9,\n        "file-write": 0.8,\n        "planning": 0.95\n      }\n    },\n    {\n      "id": "mock-writer",\n      "kind": "mock",\n      "latencyMs": 400,\n      "persona": "\u5199\u4F5C\u578B\u6210\u5458",\n      "cost": 1.2,\n      "capabilities": {\n        "text": 0.95,\n        "file-write": 0.95,\n        "writing": 0.95\n      }\n    },\n    {\n      "id": "doubao",\n      "kind": "doubao",\n      "enabled": true,\n      "cost": 3,\n      "autoGrantPermission": true,\n      "capabilities": {\n        "file-write": 0.9,\n        "local-exec": 0.9,\n        "gui-control": 0.85\n      },\n      "$comment": "\u771F\u8DD1\u524D\u628A enabled \u6539\u4E3A true\uFF1B\u9700\u8C46\u5305\u4EE5 --remote-debugging-port=9222 \u542F\u52A8\u4E14\u5904\u4E8E\u5DE5\u4F5C\u6A21\u5F0F\u3002cost \u9AD8\u662F\u56E0\u4E3A\u5B83\u5360\u7528\u771F\u4EBA\u684C\u9762\u3002"\n    },\n    {\n      "id": "workbuddy",\n      "kind": "workbuddy-cli",\n      "enabled": false,\n      "cost": 2,\n      "permissionMode": "acceptEdits",\n      "timeoutMs": 1200000,\n      "capabilities": {\n        "file-write": 0.95,\n        "local-exec": 0.9,\n        "doc-gen": 0.92,\n        "analysis": 0.9\n      },\n      "$comment": "\u975E\u4EA4\u4E92\u8DEF\u7EBF\uFF1A\u5185\u7F6E codebuddy CLI\uFF08-p + JSON \u8F93\u51FA + --add-dir \u9650\u5B9A\u53EF\u5199\u76EE\u5F55\uFF09\u3002\u8BE5\u5B89\u88C5\u5305\u53EA\u6709 lite \u6784\u5EFA\u3001\u6CA1\u6709\u4EA4\u4E92\u754C\u9762\uFF0C\u56E0\u6B64\u51ED\u636E\u5FC5\u987B\u5916\u90E8\u63D0\u4F9B\uFF1Anpm run wb:set-token \u5199\u5165 .credentials/codebuddy-token\uFF08\u9700\u540C\u65F6\u5E26 CODEBUDDY_INTERNET_ENVIRONMENT=internal\uFF0C\u5426\u5219\u4E2D\u56FD\u7248\u4F1A\u8BA4\u8BC1\u5931\u8D25\uFF09\u3002\u672A\u914D\u51ED\u636E\u65F6\u9759\u6001\u5224\u5931\u8D25\u3001\u4E0D\u542F\u5B50\u8FDB\u7A0B\u3001\u8DEF\u7531\u81EA\u52A8\u8DF3\u8FC7\u3002\u8BCA\u65AD\uFF1Anpm run wb:diagnose\u3002"\n    },\n    {\n      "id": "workbuddy-ui",\n      "kind": "workbuddy",\n      "enabled": true,\n      "cost": 3,\n      "capabilities": {\n        "file-write": 0.95,\n        "local-exec": 0.95,\n        "doc-gen": 0.9,\n        "writing": 0.9,\n        "gui-control": 0.8\n      },\n      "$comment": "\u5DF2\u63A5\u901A\uFF082026-12-04 14:36 \u771F\u673A\u9A8C\u8BC1\u901A\u8FC7\uFF09\u3002\u524D\u7F6E\uFF1AWorkBuddy \u4EE5 --remote-debugging-port=9223 \u542F\u52A8\uFF08\u53CC\u51FB wb-restart-with-cdp.cmd\uFF0C\u6BCF\u6B21\u91CD\u542F\u5E94\u7528\u540E\u90FD\u8981\u91CD\u8DD1\uFF09\uFF0C\u9009\u62E9\u5668\u5DF2 calibrated\u3002\u786C\u7EA6\u675F\uFF1A\u5E94\u7528\u53EA\u6709 1 \u4E2A renderer \u9875\u9762\uFF0Cdriver \u4E0E\u7528\u6237\u5171\u4EAB\u540C\u4E00\u89C6\u56FE\u2014\u2014\u6D3E\u5355\u671F\u95F4\u4E0D\u5F97\u5207\u6362\u4F1A\u8BDD\uFF0C\u5426\u5219 readResult \u4F1A\u8BFB\u5230\u522B\u7684\u4F1A\u8BDD\u3002\u6539\u7248\u540E\u91CD\u8DD1 scripts/probe-ui.mjs \u91CD\u65B0\u6821\u51C6\u3002"\n    },\n    {\n      "id": "qwenwork-ui",\n      "kind": "qwenwork",\n      "enabled": true,\n      "cost": 3,\n      "endpoint": "http://127.0.0.1:9225",\n      "capabilities": {\n        "file-write": 0.92,\n        "local-exec": 0.9,\n        "doc-gen": 0.9,\n        "gui-control": 0.85\n      },\n      "$comment": "\u5343\u95EE\u529E\u516C\uFF08QwenWork 2.5.0\uFF0C2026-12-10 \u6821\u51C6\uFF09\u3002\u524D\u7F6E\uFF1AQwenWorkCN.exe --remote-debugging-port=9225\uFF08Launcher.exe \u4E0D\u8F6C\u53D1\u8C03\u8BD5\u53C2\u6570\uFF0C\u7528 qw-restart-with-cdp.cmd \u5B83\u4F1A\u81EA\u52A8\u6311\u6700\u65B0\u7248\u672C\u76EE\u5F55\uFF09\uFF1B\u9009\u62E9\u5668\u5DF2 calibrated\uFF0C\u4F1A\u8BDD\u9501\u7528 URL \u7684 chat id\u3002selectorsPath \u4E0D\u5199\uFF0C\u6309 kind \u81EA\u52A8\u53D6 drivers/qwenwork-selectors.json\u3002"\n    },\n    {\n      "id": "dsh",\n      "kind": "dsh",\n      "enabled": false,\n      "cost": 2,\n      "capabilities": {\n        "file-write": 0.9,\n        "local-exec": 0.9,\n        "doc-gen": 0.95,\n        "gui-control": 0.8\n      },\n      "endpoint": "http://127.0.0.1:9224",\n      "$comment": "\u5BA1\u67E5/\u65B9\u6848\u6210\u5458\u3002WorkBuddy \u79EF\u5206\u8017\u5C3D\u540E\u7531 DSH \u63A5\u624B\u8BBE\u8BA1\u4E0E\u4EE3\u7801\u5BA1\u67E5\u3002doc-gen 0.95 \u9AD8\u4E8E workbuddy-ui \u7684 0.9\uFF0C\u65B9\u6848\u7C7B\u4EFB\u52A1\u4F18\u5148\u8DEF\u7531\u5230\u5B83\u3002\u590D\u7528 WorkBuddyDriver\uFF08DSH \u4E5F\u662F Electron\uFF0C\u4E14\u65E0 CLI\uFF09\u3002\u524D\u7F6E\uFF1ADSH \u4EE5 --remote-debugging-port=9224 \u542F\u52A8\uFF08\u684C\u9762\u300C\u542F\u52A8DSH\uFF08\u534F\u4F5C\uFF09\u300D\uFF09\uFF0C\u4E14 dsh-selectors.json \u5FC5\u987B calibrated\u2014\u2014\u672A\u6821\u51C6\u65F6 health \u8FD4\u56DE false\u3001\u8DEF\u7531\u81EA\u52A8\u8DF3\u8FC7\uFF0C\u4E0D\u4F1A\u8BEF\u6D3E\u3002selectorsPath \u4E0D\u5199\uFF0C\u6309 kind \u81EA\u52A8\u53D6 drivers/dsh-selectors.json\u3002"\n    }\n  ]\n}', "doubao-selectors.json": '{\n  "$comment": "\u8C46\u5305\u5BA2\u6237\u7AEF CDP \u9009\u62E9\u5668\u4E0E\u7B49\u5F85\u53C2\u6570\u3002P0 \u5B9E\u6D4B\uFF082026-12-04\uFF09\u786E\u8BA4\u7684\u7A33\u5B9A\u951A\u70B9\uFF0CUI \u6539\u7248\u65F6\u53EA\u6539\u8FD9\u91CC\uFF0C\u4E0D\u6539 driver \u4EE3\u7801\u3002",\n  "version": 1,\n  "endpoint": "http://127.0.0.1:9222",\n  "target": {\n    "type": "page",\n    "urlIncludes": ["doubao-chat/chat"]\n  },\n  "chat": {\n    "inputSelector": ".ProseMirror",\n    "sendButton": { "ariaLabel": "\u53D1\u9001" },\n    "workingMarkers": ["\u6B63\u5728\u5DE5\u4F5C\u4E2D", "\u751F\u6210\u4E2D", "\u6267\u884C\u4E2D", "\u6B63\u5728\u6267\u884C"],\n    "doneMarkers": ["\u5171\u7528\u65F6", "\u5DF2\u5B8C\u6210", "\u8017\u65F6"],\n    "envButton": { "text": "\u672C\u5730\u7535\u8111", "testId": "chat_input_action_mode" },\n    "permissionButton": { "ariaLabel": "\u5168\u90E8\u5141\u8BB8", "text": "\u5168\u90E8\u5141\u8BB8" },\n    "newTaskButton": { "text": "\u65B0\u5DE5\u4F5C\u4EFB\u52A1" },\n    "workTab": { "text": "\u5DE5\u4F5C" }\n  },\n  "timing": {\n    "afterClickMs": 1200,\n    "afterInsertMs": 400,\n    "afterSendMs": 2000,\n    "pollIntervalMs": 3000,\n    "hardTimeoutMs": 600000,\n    "inputWaitMs": 10000,\n    "inputPollMs": 500\n  }\n}\n', "workbuddy-selectors.json": '{\n  "_status": "calibrated",\n  "_calibratedAt": "2026-12-04T14:26:00+08:00",\n  "_target": "WorkBuddy 5.11.3 / Electron 37.10.3 / Chrome 138\uFF08\u5B9E\u6D4B\u4E8E 127.0.0.1:9223\uFF09",\n  "_reverified": "2026-12-05 \u5728 5.12.3 \u4E0A\u91CD\u63A2\uFF08scripts/probe-ui.mjs --port 9223\uFF09\uFF1A\u53EF\u7F16\u8F91\u5143\u7D20\u6574\u9875\u4ECD 1 \u4E2A\u3001\u300C\u65B0\u5EFA\u4EFB\u52A1\u300D\u3001aria-label=\u53D1\u9001\u3001data-testid \u4ECD\u53EA\u6709 titlebar-row\uFF0C\u951A\u70B9\u5168\u90E8\u6CBF\u7528\uFF0C\u672A\u6539\u9009\u62E9\u5668\u3002\u6CE8\u610F 5.12.3 \u8D77\u771F\u5B9E\u4E3B\u7A0B\u5E8F\u662F versions/<ver>/WorkBuddy-app.exe\uFF0C\u9876\u5C42 WorkBuddy.exe \u53EA\u662F\u542F\u52A8\u58F3\u3001\u4E0D\u8F6C\u53D1\u8C03\u8BD5\u53C2\u6570\u3002",\n  "_howCalibrated": [\n    "\u542F\u52A8\uFF1A\u53CC\u51FB wb-restart-with-cdp.cmd\uFF08\u5148\u6740\u8FDB\u7A0B\u518D\u5E26 --remote-debugging-port=9223 \u91CD\u542F\uFF0C\u5E76\u81EA\u68C0\u7AEF\u53E3\uFF09",\n    "\u63A2\u6D4B\uFF1Anode scripts/probe-ui.mjs --port 9223 --shot probe-workbuddy.png",\n    "\u590D\u6838\uFF1Anode scripts/_inspect.mjs\uFF08\u8F93\u5165\u6846\u5019\u9009\u3001\u8F93\u5165\u533A\u6309\u94AE\u3001\u9875\u811A\u6807\u8BB0\u4E00\u6B21\u6027\u5217\u51FA\uFF09"\n  ],\n  "_evidence": {\n    "composer": "\u9996\u9875\u4E0E\u4F1A\u8BDD\u9875\u5171\u7528\u540C\u4E00\u4E2A\u53EF\u7F16\u8F91\u5143\u7D20 div[contenteditable=true]\uFF08class _editable_1cxd2_1\uFF09\uFF0C\u6574\u9875\u53EA\u6709 1 \u4E2A\u3002\u9996\u9875\u6CA1\u6709\u4EFB\u4F55 data-testid \u951A\u70B9\uFF08\u6574\u9875\u4EC5 titlebar-row\uFF09\uFF0C\u6240\u4EE5\u9009\u62E9\u5668\u4E0D\u80FD\u4F9D\u8D56 conversation-input",\n    "sendButton": "\u7A7A\u8F93\u5165\u65F6\u8F93\u5165\u533A\u6CA1\u6709\u53D1\u9001\u6309\u94AE\uFF0856x32 \u90A3\u4E2A\u662F\u8FDE\u63A5\u5668 chip\uFF09\uFF0C\u56E0\u6B64\u4EE5 Enter \u63D0\u4EA4\u4E3A\u4E3B\u3001\u6309\u94AE\u4E3A\u515C\u5E95",\n    "newTask": "\u4FA7\u680F\u300C\u65B0\u5EFA\u4EFB\u52A1\u300D\u6309\u94AE\uFF0C\u6587\u5B57\u7CBE\u786E\u5339\u914D\uFF1B\u70B9\u51FB\u540E\u89C6\u56FE\u5207\u5230\u9996\u9875\uFF08\u6807\u9898 WorkBuddy, \u6211\u5E2E\u4F60\uFF09",\n    "stop": "\u8FD0\u884C\u4E2D\u51FA\u73B0 aria-label=\u505C\u6B62 \u7684 32x32 \u6309\u94AE",\n    "markers": "\u8FD0\u884C\u4E2D\u9875\u811A text=\u6B63\u5728\u6267\u884C\u547D\u4EE4/\u5DF2\u6D88\u8017\uFF1B\u7ED3\u675F\u540E\u53D8\u4E3A \u5171\u6D88\u8017\uFF08conversation-finished-footer\uFF09\u3002\u6CE8\u610F\u4E24\u4E2A\u9875\u811A\u4F1A\u540C\u65F6\u5B58\u5728\u4E8E DOM\uFF0C\u5224\u5B9A\u65F6 done \u9700\u538B\u8FC7 working"\n  },\n  "endpoint": "http://127.0.0.1:9223",\n  "target": {\n    "type": "page",\n    "urlIncludes": ["renderer/index"],\n    "urlExcludes": ["windowKind=settings", "windowAppId=settings"]\n  },\n  "ui": {\n    "composer": "div[contenteditable=\\"true\\"]",\n    "sendKey": "Enter",\n    "sendButton": { "ariaLabel": "\u53D1\u9001" },\n    "newTaskButton": { "text": "\u65B0\u5EFA\u4EFB\u52A1" },\n    "stopButton": { "ariaLabel": "\u505C\u6B62" },\n    "conversationCard": ".cb-agent-card[data-conversation-id]",\n    "conversationSelectedClass": "_selected_",\n    "alwaysNewTask": true\n  },\n  "markers": {\n    "working": ["\u6B63\u5728\u6267\u884C\u547D\u4EE4", "\u601D\u8003\u4E2D", "\u6B63\u5728\u6267\u884C", "\u6B63\u5728\u751F\u6210"],\n    "done": ["\u5171\u6D88\u8017"]\n  },\n  "timing": {\n    "afterClickMs": 800,\n    "afterInsertMs": 500,\n    "afterSendMs": 2500,\n    "pollIntervalMs": 3000,\n    "hardTimeoutMs": 900000\n  }\n}\n', "qwenwork-selectors.json": '{\n  "_status": "calibrated",\n  "name": "\u5343\u95EE\u529E\u516C",\n  "_calibratedAt": "2026-12-10T19:20:00+08:00",\n  "_target": "\u5343\u95EE\u529E\u516C 2.5.0-26120801 / Electron 38.8.6 / Chrome 140.0.7339.249\uFF08\u5B9E\u6D4B\u4E8E 127.0.0.1:9225\uFF09",\n  "_previousTarget": "\u5343\u95EE\u529E\u516C 2.4.4-26120201\uFF082026-12-07 \u6821\u51C6\uFF09",\n  "_changelog": [\n    "2026-12-10 \u91CD\u65B0\u5E94\u7528 2.5.0 \u6821\u51C6\uFF0812-09 \u9996\u7248\u88AB\u56DE\u6EDA\uFF0C\u672C\u6B21\u91CD\u505A\u5E76\u6838\u5BF9\u8C03\u7528\u94FE\uFF09\u3002",\n    "\u4EE5\u4E0B\u90FD\u4E0D\u662F\u300C\u4E0D\u6539\u5C31\u574F\u300D\uFF1A\u65E7\u503C\u9760\u5339\u914D\u89C4\u5219\u4ECD\u53EF\u5DE5\u4F5C\uFF0C\u672C\u6B21\u662F\u6821\u51C6\u5230\u771F\u5B9E\u6587\u6848 + \u52A0\u56FA\u3002",\n    "  \xB7 stopButton\uFF1A\u9875\u9762 aria-label \u7531\u300C\u505C\u6B62\u300D\u53D8\u4E3A\u300C\u505C\u6B62\u751F\u6210\u300D\u3002driver \u8D70 clickByLabel(exact:false)\uFF0C",\n    "    \u5339\u914D\u89C4\u5219\u662F\u300C\u9875\u9762 aria-label \u5305\u542B\u914D\u7F6E\u503C\u300D\uFF08cdp.mjs:162\uFF09\uFF0C\u6240\u4EE5\u65E7\u503C\u300C\u505C\u6B62\u300D\u4ECD\u80FD\u547D\u4E2D\u300C\u505C\u6B62\u751F\u6210\u300D\u3002",\n    "    \u6539\u6210\u7CBE\u786E\u503C\u53EA\u4E3A\u5C06\u6765\u9875\u9762\u51FA\u73B0\u591A\u4E2A\u542B\u300C\u505C\u6B62\u300D\u7684\u6309\u94AE\u65F6\u4E0D\u4F1A\u70B9\u9519\u3002",\n    "  \xB7 working marker\uFF1A\u300C\u6B63\u5728\u6267\u884C\u547D\u4EE4\u300D\u300C\u6B63\u5728\u751F\u6210\u300D\u5728 2.5.0 \u8FD0\u884C\u6001\u672A\u518D\u51FA\u73B0\uFF1B\u300C\u6B63\u5728\u6267\u884C\u300D\u300C\u601D\u8003\u4E2D\u300D\u4ECD\u6709\u6548",\n    "    \uFF08isWorking \u7528 text.includes\uFF0C\u300C\u6B63\u5728\u6267\u884C\u300D\u53EF\u5339\u914D\u300C\u6B63\u5728\u6267\u884C 8 \u79D2\u300D\uFF09\u3002",\n    "    \u65B0\u589E\u300C\u6B63\u5728\u51C6\u5907\u300D\u300C\u6B63\u5728\u7406\u89E3\u9700\u6C42\u300D\u8986\u76D6\u4EFB\u52A1\u65E9\u671F\u2014\u2014\u5B9E\u6D4B\u53D1\u9001\u540E +2000ms~+8500ms \u8FD9 6.5 \u79D2\u91CC\u53EA\u6709\u8FD9\u4E24\u4E2A\u6587\u6848\u3002",\n    "    \u5F71\u54CD\u9762\uFF1Aworking \u53EA\u5728\u4EA7\u7269\u5DF2\u843D\u76D8\u65F6\u51B3\u5B9A\u300C\u8981\u4E0D\u8981\u518D\u7B49\u4E00\u6B21 mtime \u7A33\u5B9A\u300D\uFF08WorkBuddyDriver.mjs:633\uFF09\uFF0C",\n    "    early window \u5224 false \u4E0D\u4F1A\u9020\u6210\u5047\u5B8C\u6210\uFF08\u6B64\u65F6\u4EA7\u7269\u5C1A\u672A\u843D\u76D8\uFF09\u3002",\n    "  \u2713 composer / sendButton / newTaskButton / target / done marker \u5168\u90E8\u4E0D\u53D8"\n  ],\n  "_howCalibrated": [\n    "\u542F\u52A8\uFF1AQwenWorkCN.exe --remote-debugging-port=9225\uFF08Launcher.exe \u4E0D\u8F6C\u53D1\u8C03\u8BD5\u53C2\u6570\uFF0C\u5FC5\u987B\u76F4\u63A5\u542F\u52A8\u7248\u672C\u76EE\u5F55\u91CC\u7684\u4E3B\u7A0B\u5E8F\uFF09",\n    "\u63A2\u6D4B\uFF1ACDP /json \u53EA\u6709 1 \u4E2A page\uFF0CURL \u542B out/renderer/index.html?windowId=main&windowStorageId=main",\n    "\u6838\u5BF9\uFF1Acontenteditable \u8F93\u5165\u6846 1 \u4E2A\uFF0Caria-label=\u63CF\u8FF0\u4EFB\u52A1\uFF0C\u8F93\u5165/\u8C03\u7528\u6280\u80FD\uFF1B\u53D1\u9001\u6309\u94AE aria-label=\u53D1\u9001\u6D88\u606F\uFF1B\u65B0\u4EFB\u52A1\u6309\u94AE aria-label=\u65B0\u4EFB\u52A1",\n    "\u8FD0\u884C\u6001\u6838\u5BF9\uFF1A\u53D1\u6162\u4EFB\u52A1\u540E 100ms \u91C7\u6837 button[aria-label] \u5DEE\u96C6\uFF0C\u5B9A\u4F4D\u5230\u300C\u505C\u6B62\u751F\u6210\u300D\uFF1B\u518D\u91C7\u6837 body \u6587\u672C\u5DEE\u96C6\u5B9A\u4F4D working markers"\n  ],\n  "_evidence": {\n    "composer": "\u6574\u9875\u552F\u4E00\u7684 div[contenteditable=\\"true\\"][role=\\"textbox\\"]\uFF0Caria-label=\u63CF\u8FF0\u4EFB\u52A1\uFF0C\u8F93\u5165/\u8C03\u7528\u6280\u80FD\uFF082.5.0 \u5B9E\u6D4B 1 \u4E2A\uFF0C\u4E00\u81F4\uFF09",\n    "sendButton": "\u7A7A\u8F93\u5165\u65F6 aria-label=\u53D1\u9001\u6D88\u606F \u7684\u6309\u94AE\u4E3A disabled\uFF0C\u6709\u5185\u5BB9\u540E\u53D8 enabled\uFF1BEnter \u4E3A\u4E3B\u3001\u6309\u94AE\u4E3A\u515C\u5E95\uFF082.5.0 \u5B9E\u6D4B\u4E00\u81F4\uFF09",\n    "newTask": "\u5DE6\u4E0A\u89D2 aria-label=\u65B0\u4EFB\u52A1\uFF1B\u70B9\u51FB\u540E\u56DE\u5230\u9996\u9875\uFF082.5.0 \u5B9E\u6D4B\u4E00\u81F4\uFF09",\n    "stop": "\u8FD0\u884C\u4E2D\u51FA\u73B0 aria-label=\u505C\u6B62\u751F\u6210 \u7684\u6309\u94AE\uFF082.4.4 \u662F\u300C\u505C\u6B62\u300D\uFF09\u3002\u5B9E\u6D4B\u6162\u4EFB\u52A1\u53D1\u9001\u540E +1700ms \u51FA\u73B0\uFF0C\u70B9\u51FB\u540E\u6D88\u5931",\n    "markers": "\u4EFB\u52A1\u5B8C\u6210\u9875\u811A\u663E\u793A\u300C\u4EFB\u52A1\u5DF2\u5B8C\u6210 N \u79D2\u300D\uFF1B\u8FD0\u884C\u4E2D\u4F9D\u6B21\u51FA\u73B0 \u6B63\u5728\u51C6\u5907 \u2192 \u6B63\u5728\u7406\u89E3\u9700\u6C42 \u2192 \u6B63\u5728\u6267\u884C N \u79D2 / \u601D\u8003\u4E2D \u2192 \u601D\u8003\u5DF2\u5B8C\u6210",\n    "url": "2.5.0 \u8D77 URL \u7531 index.html#windowId=main \u53D8\u4E3A index.html?windowId=main&windowStorageId=main&chat=<id>\uFF1BurlIncludes \u4ECD\u547D\u4E2D"\n  },\n  "endpoint": "http://127.0.0.1:9225",\n  "session": {\n    "mode": "url"\n  },\n  "target": {\n    "type": "page",\n    "urlIncludes": ["out/renderer/index"],\n    "urlExcludes": ["windowKind=settings", "windowAppId=settings"]\n  },\n  "ui": {\n    "composer": "div[contenteditable=\\"true\\"][role=\\"textbox\\"]",\n    "sendKey": "Enter",\n    "sendButton": { "ariaLabel": "\u53D1\u9001\u6D88\u606F" },\n    "newTaskButton": { "ariaLabel": "\u65B0\u4EFB\u52A1" },\n    "stopButton": { "ariaLabel": "\u505C\u6B62\u751F\u6210" },\n    "alwaysNewTask": true\n  },\n  "markers": {\n    "working": ["\u6B63\u5728\u51C6\u5907", "\u6B63\u5728\u7406\u89E3\u9700\u6C42", "\u6B63\u5728\u6267\u884C", "\u601D\u8003\u4E2D", "\u6B63\u5728\u6267\u884C\u547D\u4EE4", "\u6B63\u5728\u751F\u6210"],\n    "done": ["\u4EFB\u52A1\u5DF2\u5B8C\u6210"]\n  },\n  "timing": {\n    "afterClickMs": 800,\n    "afterInsertMs": 400,\n    "afterSendMs": 1500,\n    "pollIntervalMs": 3000,\n    "hardTimeoutMs": 600000\n  }\n}\n', "panel/index.html": `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
